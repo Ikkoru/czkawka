@@ -342,9 +342,13 @@ Practical guidance: for finding re-encoded/resized copies of the same image, sta
 
 Similar Videos works by sampling frames from the video and computing visual perceptual hashes, then comparing those hash sequences across short temporal "windows". The matching engine is provided by the project's own `similario_core` crate. `ffmpeg`/`ffprobe` must be installed for frame extraction.
 
+### Q: How do I find videos that have the same picture, but are not identical files?
+
+Use the `Pixel-identical` preset in Krokiet or `--pixel-identical` in the CLI. It finds only videos with exactly the same decoded frames and shows what else differs, e.g. audio, metadata or container. Lossy re-encodes never have the same frames, so use the `Near-identical` preset for them.
+
 ### Q: What are the main tuning settings in Similar Videos?
 
-The Krokiet GUI exposes visual presets (Custom, Near-identical, Similar, Movies) that set sensible values; the underlying parameters (also exposed individually in the CLI) are:
+The Krokiet GUI exposes visual presets (Custom, Near-identical, Similar, Movies, Pixel-identical) that set sensible values; the underlying parameters (also exposed individually in the CLI) are:
 
 - **Max difference / tolerance**: how different two videos may be and still match (`0-20`; GUI default `15`, CLI `-t` default `10`). Lower = stricter.
 - **Skip forward amount** (`--skip-forward-amount`, default `15` s): how many seconds to seek into the video before sampling begins, to skip intros/black openers (`0-300`; `0` = no skip).

@@ -30,6 +30,7 @@ pub enum SimilarVideosVisualPreset {
     NearIdentical,
     Similar,
     Movies,
+    PixelIdentical,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -258,6 +259,11 @@ impl StringComboBoxItems {
                 "movies",
                 SimilarVideosVisualPreset::Movies,
                 DisplaySpec::Translatable("subsettings_videos_visual_preset_movies"),
+            ),
+            (
+                "pixel_identical",
+                SimilarVideosVisualPreset::PixelIdentical,
+                DisplaySpec::Translatable("subsettings_videos_visual_preset_pixel_identical"),
             ),
         ]);
 

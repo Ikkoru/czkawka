@@ -344,6 +344,7 @@ czkawka_cli video -d <dirs> [options]
 | `--duration-tolerance-pct` | (default) | Max % duration difference for two videos to be compared |
 | `--min-matching-windows` | (default) | Min fraction of matching windows to call videos similar |
 | `--subclip-min-match` | (default) | Fraction for subclip detection (a clip inside a longer video) |
+| `--pixel-identical` | false | Find only videos with exactly the same frames and print what else differs in them (audio, metadata, container...). Identical copies of files are left out, other options of comparing are not used |
 | `--check-audio-content` | false | Also compare audio fingerprints (very slow, opt-in) |
 | `--generate-thumbnails` | false | Pre-populate thumbnail cache for GUI |
 | `-J` / `--ignore-same-size` | false | Ignore groups with same file size |

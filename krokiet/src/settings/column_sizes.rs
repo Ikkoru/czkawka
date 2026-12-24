@@ -142,7 +142,7 @@ column_tables!(
     (
         "similar_videos",
         [
-            SEL_PX, SIZE_PX, NAME_PX, PATH_PX, SMALL_PX, SMALL_PX, SMALL_PX, SMALL_PX, SMALL_PX, MOD_PX
+            SEL_PX, SIZE_PX, NAME_PX, PATH_PX, SMALL_PX, SMALL_PX, SMALL_PX, SMALL_PX, SMALL_PX, MOD_PX, PATH_PX
         ],
         &[1, 9],
         get_similar_videos_column_locked,

@@ -140,6 +140,9 @@ export global GuiState {
     in-out property <[int]> video_optimizer_data_idx: [2, 1, 8, -1];
     in-out property <[int]> bad_names_data_idx: [2, 1, -1, -1];
 
+    // Only results of the Pixel-identical preset have the column with differences
+    in-out property <bool> similar_videos_differences_visible: false;
+
     // Image Compare mode state
     in-out property <bool> compare_visible: false;
     in-out property <[CompareImageData]> compare_images: [];

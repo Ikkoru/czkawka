@@ -494,6 +494,7 @@ fn similar_videos(
         generate_thumbnail_grid,
         thumbnail_grid_tiles_per_side,
         check_audio_content,
+        pixel_identical,
         audio_similarity_percent,
         audio_maximum_difference,
         audio_length_ratio,
@@ -522,7 +523,8 @@ fn similar_videos(
         audio_maximum_difference,
         audio_length_ratio,
         audio_min_duration_seconds,
-    );
+    )
+    .with_pixel_identical(pixel_identical);
     let mut tool = SimilarVideos::new(params);
 
     set_common_settings(

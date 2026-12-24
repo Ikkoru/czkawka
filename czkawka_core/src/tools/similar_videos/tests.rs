@@ -17,7 +17,7 @@ use crate::{
 
 static INIT: Once = Once::new();
 
-fn setup_cache_path() {
+pub(super) fn setup_cache_path() {
     INIT.call_once(|| {
         let temp_cache = TempDir::new().expect("Failed to create temp cache dir");
         let temp_config = TempDir::new().expect("Failed to create temp config dir");
@@ -29,7 +29,7 @@ fn setup_cache_path() {
     });
 }
 
-fn make_params_visual() -> SimilarVideosParameters {
+pub(super) fn make_params_visual() -> SimilarVideosParameters {
     SimilarVideosParameters::new(
         10,
         false,
@@ -261,20 +261,7 @@ fn test_similar_videos_reference_mode_deletes_only_non_reference() {
     fs::write(&reference, "ref").unwrap();
     fs::write(&duplicate, "dup").unwrap();
 
-    let mk = |path: &Path| VideosEntry {
-        path: path.to_path_buf(),
-        size: 3,
-        modified_date: 0,
-        signature: None,
-        error: String::new(),
-        fps: None,
-        codec: None,
-        bitrate: None,
-        width: None,
-        height: None,
-        duration: None,
-        thumbnail_path: None,
-    };
+    let mk = |path: &Path| VideosEntry::new(path.to_path_buf(), 3, 0);
 
     let mut finder = SimilarVideos::new(make_params_visual());
     finder.set_delete_method(DeleteMethod::Delete);

@@ -47,6 +47,7 @@ pub enum SimilarImagesStage {
 #[derive(Debug, Clone, Copy, Eq, PartialEq)]
 pub enum SimilarVideosMode {
     VisualHash,
+    PixelIdentical,
     AudioContent,
 }
 
@@ -54,6 +55,10 @@ pub enum SimilarVideosMode {
 pub enum SimilarVideosStage {
     HidingHardLinks,
     CalculatingHashes,
+    ComparingFirstFrames,
+    ComparingEncodedVideo,
+    ComparingAllFrames,
+    FindingDifferences,
     CreatingThumbnails,
     LoadingAudioCache(CacheLoadPhase),
     CalculatingAudioFingerprints,
@@ -180,7 +185,13 @@ impl ToolStage {
             Self::Duplicate(DuplicateStage::PreHashing | DuplicateStage::FullHashing)
                 | Self::SimilarImages(SimilarImagesStage::CalculatingHashes)
                 | Self::SameMusic(_, SameMusicStage::CalculatingFingerprints)
-                | Self::SimilarVideos(_, SimilarVideosStage::CalculatingAudioFingerprints)
+                | Self::SimilarVideos(
+                    _,
+                    SimilarVideosStage::CalculatingAudioFingerprints
+                        | SimilarVideosStage::ComparingFirstFrames
+                        | SimilarVideosStage::ComparingEncodedVideo
+                        | SimilarVideosStage::ComparingAllFrames
+                )
                 | Self::ExifRemover(ExifRemoverStage::ExtractingTags)
                 | Self::BrokenFilesChecking
                 | Self::EmptyFilesCheckingContent
@@ -232,6 +243,15 @@ impl ToolStage {
                 SimilarVideosStage::CreatingThumbnails => 3,
                 _ => 0,
             },
+            Self::SimilarVideos(SimilarVideosMode::PixelIdentical, s) => match s {
+                SimilarVideosStage::HidingHardLinks => 1,
+                SimilarVideosStage::ComparingFirstFrames => 2,
+                SimilarVideosStage::ComparingEncodedVideo => 3,
+                SimilarVideosStage::ComparingAllFrames => 4,
+                SimilarVideosStage::FindingDifferences => 5,
+                SimilarVideosStage::CreatingThumbnails => 6,
+                _ => 0,
+            },
             Self::SimilarVideos(SimilarVideosMode::AudioContent, s) => match s {
                 SimilarVideosStage::HidingHardLinks => 1,
                 SimilarVideosStage::LoadingAudioCache(_) => 2,
@@ -274,7 +294,7 @@ impl ToolStage {
             Self::Duplicate(_) | Self::SameMusic(SameMusicMode::AudioContent, _) => 7,
             Self::SameMusic(SameMusicMode::AudioTags, _) => 4,
             Self::SimilarImages(_) | Self::ExifRemover(_) | Self::SimilarVideos(SimilarVideosMode::VisualHash, _) => 3,
-            Self::SimilarVideos(SimilarVideosMode::AudioContent, _) => 6,
+            Self::SimilarVideos(SimilarVideosMode::AudioContent | SimilarVideosMode::PixelIdentical, _) => 6,
             Self::VideoOptimizer(_) => 2,
             Self::BrokenFilesChecking
             | Self::BadExtensionsChecking
@@ -485,6 +505,24 @@ impl ProgressData {
             ),
             ToolStage::SimilarImages(SimilarImagesStage::ComparingHashes) => {
                 flc!("stage_compared_image_hashes", items_stats = items_stats)
+            }
+            ToolStage::SimilarVideos(_, SimilarVideosStage::ComparingFirstFrames) => flc!(
+                "stage_compared_first_frames",
+                items_stats = items_stats,
+                size_stats = size_stats
+            ),
+            ToolStage::SimilarVideos(_, SimilarVideosStage::ComparingEncodedVideo) => flc!(
+                "stage_compared_encoded_video",
+                items_stats = items_stats,
+                size_stats = size_stats
+            ),
+            ToolStage::SimilarVideos(_, SimilarVideosStage::ComparingAllFrames) => flc!(
+                "stage_compared_all_frames",
+                items_stats = items_stats,
+                size_stats = size_stats
+            ),
+            ToolStage::SimilarVideos(_, SimilarVideosStage::FindingDifferences) => {
+                flc!("stage_found_differences", items_stats = items_stats)
             }
             ToolStage::SimilarVideos(_, SimilarVideosStage::CalculatingHashes) => {
                 flc!("stage_hashed_videos", items_stats = items_stats)

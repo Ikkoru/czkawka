@@ -201,8 +201,11 @@ fn import(state: &mut SettingsState, object: &Map<String, Value>) {
         }
     }
     for (combo, key) in CHOICES {
-        if let Some(index) = object.get(key).and_then(Value::as_u64) {
-            state.choices.insert(combo, index as usize);
+        // Krokiet can have presets that this port does not have
+        if let Some(index) = object.get(key).and_then(Value::as_u64).map(|index| index as usize)
+            && index < combo.values().len()
+        {
+            state.choices.insert(combo, index);
         }
     }
     import_disk(&mut state.disk_view, object);
@@ -342,6 +345,18 @@ mod tests {
         import(&mut fresh, &object);
         assert_eq!(fresh.chosen_index(Combo::VideoPreset), 2);
         assert_eq!(fresh.chosen_index(Combo::AudioPreset), 3);
+    }
+
+    #[test]
+    fn unknown_video_preset_is_not_read() {
+        let mut object = Map::new();
+        object.insert("similar_videos_visual_preset_index".to_owned(), Value::from(100));
+        let mut state = SettingsState::default();
+        import(&mut state, &object);
+        assert_eq!(
+            state.chosen_index(Combo::VideoPreset),
+            Combo::VideoPreset.default_index()
+        );
     }
 
     #[test]

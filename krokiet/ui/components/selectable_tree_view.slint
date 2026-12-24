@@ -10,6 +10,7 @@ export component SelectableTableView inherits Rectangle {
     in property <length> main_window_width;
     in property <length> main_window_height;
     in property <[string]> columns;
+    in property <int> shown_columns: root.columns.length;
     in-out property <[SingleMainListModel]> values: [
         {checked: false, focused_row: false, header_row: true, filled_header_row: false, val_str: ["kropkarz", "/Xd1", "24.10.2023"], val_int: []} ,
         {checked: false, focused_row: false, header_row: false, filled_header_row: false, val_str: ["witasphere", "/Xd1/Imagerren2", "25.11.1991"], val_int: []} ,
@@ -63,6 +64,7 @@ export component SelectableTableView inherits Rectangle {
         // Not a ScrollView or Flickable: their drag handling would steal the press from the column resize handles
         header := TableHeader {
             columns: root.columns;
+            shown_columns: root.shown_columns;
             column_sizes <=> root.column_sizes;
             column_weights <=> root.column_weights;
             column_locked <=> root.column_locked;

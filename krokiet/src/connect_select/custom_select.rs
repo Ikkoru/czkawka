@@ -115,6 +115,7 @@ pub(super) fn build_custom_select_columns(active_tab: ActiveTab) -> Vec<CustomSe
     let genre = flk!("column_genre");
     let fps = flk!("column_fps");
     let codec = flk!("column_codec");
+    let differences = flk!("column_differences");
     let duration = flk!("column_duration");
     let type_of_error = flk!("column_type_of_error");
     let symlink_name = flk!("column_symlink_name");
@@ -174,6 +175,7 @@ pub(super) fn build_custom_select_columns(active_tab: ActiveTab) -> Vec<CustomSe
             col_str!(&file_name, StrDataSimilarVideos::Name),
             col_str!(&path, StrDataSimilarVideos::Path),
             col_str!(&codec, StrDataSimilarVideos::Codec),
+            col_str!(&differences, StrDataSimilarVideos::Differences),
             col_int_pair!(format!("{} [KB]", size), IntDataSimilarVideos::SizePart1),
             col_int_scaled!(
                 format!("{} [s]", duration),

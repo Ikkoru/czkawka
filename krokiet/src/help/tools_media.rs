@@ -91,6 +91,23 @@ fn similar_videos_options() -> HelpTab {
     )
 }
 
+fn similar_videos_pixels() -> HelpTab {
+    tab(
+        flk!("subsettings_videos_visual_preset_pixel_identical"),
+        vec![
+            heading(flk!("help_similar_videos_pixels_h1")),
+            paragraph(flk!("help_similar_videos_pixels_p2")),
+            bullet(flk!("help_similar_videos_pixels_b3")),
+            bullet(flk!("help_similar_videos_pixels_b4")),
+            bullet(flk!("help_similar_videos_pixels_b5")),
+            bullet(flk!("help_similar_videos_pixels_b6")),
+            bullet(flk!("help_similar_videos_pixels_b7")),
+            paragraph(flk!("help_similar_videos_pixels_p8")),
+            paragraph(flk!("help_similar_videos_pixels_p9")),
+        ],
+    )
+}
+
 fn similar_videos_tips() -> HelpTab {
     tab(
         flk!("help_tab_tips"),
@@ -111,6 +128,7 @@ pub(super) fn similar_videos() -> HelpSection {
         vec![
             similar_videos_overview(),
             similar_videos_options(),
+            similar_videos_pixels(),
             similar_videos_tips(),
         ],
     )

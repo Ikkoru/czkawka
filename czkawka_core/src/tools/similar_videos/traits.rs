@@ -20,6 +20,7 @@ use crate::{
     tools::similar_videos::{
         Info, SimilarVideos, SimilarVideosParameters,
         core::{format_bitrate_opt, format_duration_opt},
+        differences::format_differences,
     },
 };
 
@@ -55,7 +56,7 @@ impl Search for SimilarVideos {
                     return;
                 }
             } else {
-                // Visual similarity mode (existing behaviour, requires ffmpeg)
+                // Visual similarity and pixel identical modes (require ffmpeg)
                 if !ensure_ffmpeg_programs_available(&mut self.common_data.text_messages) {
                     return;
                 }
@@ -69,7 +70,12 @@ impl Search for SimilarVideos {
                     self.common_data.stopped_search = true;
                     return;
                 }
-                if self.sort_videos(stop_flag, progress_sender) == WorkContinueStatus::Stop {
+                let status = if self.params.pixel_identical {
+                    self.find_pixel_identical_videos(stop_flag, progress_sender)
+                } else {
+                    self.sort_videos(stop_flag, progress_sender)
+                };
+                if status == WorkContinueStatus::Stop {
                     self.common_data.stopped_search = true;
                     return;
                 }
@@ -145,7 +151,7 @@ impl PrintResults for SimilarVideos {
             };
             let duration = format_duration_opt(file_entry.duration);
 
-            writeln!(
+            write!(
                 writer,
                 "\"{}\" - {} - {} - {} - {} - {} - {}",
                 file_entry.path.to_string_lossy(),
@@ -155,16 +161,25 @@ impl PrintResults for SimilarVideos {
                 codec,
                 dimensions,
                 duration
-            )
+            )?;
+            if !file_entry.differences.is_empty() {
+                write!(writer, " - {}", format_differences(&file_entry.differences))?;
+            }
+            writeln!(writer)
         }
 
+        let differences = if self.params.pixel_identical {
+            ", differences"
+        } else {
+            ""
+        };
         if !self.similar_vectors.is_empty() {
             write!(writer, "{} groups of similar videos\n\n", self.similar_vectors.len())?;
 
             for struct_similar in &self.similar_vectors {
                 writeln!(
                     writer,
-                    "Found {} videos which have similar friends (path, size, bitrate, fps, codec, dimensions, duration)",
+                    "Found {} videos which have similar friends (path, size, bitrate, fps, codec, dimensions, duration{differences})",
                     struct_similar.len()
                 )?;
                 for file_entry in struct_similar {
@@ -175,7 +190,7 @@ impl PrintResults for SimilarVideos {
         } else if !self.similar_referenced_vectors.is_empty() {
             write!(
                 writer,
-                "{} groups of similar videos (path, size, bitrate, fps, codec, dimensions, duration)\n\n",
+                "{} groups of similar videos (path, size, bitrate, fps, codec, dimensions, duration{differences})\n\n",
                 self.similar_referenced_vectors.len()
             )?;
 

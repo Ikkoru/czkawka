@@ -122,8 +122,9 @@ export global Settings {
     in-out property <float> similar_videos_subclip_min_match_max: 1;
     in-out property <float> similar_videos_subclip_min_match_min: 0.2;
 
-    in-out property <[string]> similar_videos_visual_preset_names: ["Custom", "Near-identical", "Similar", "Movies (long skip)"];
+    in-out property <[string]> similar_videos_visual_preset_names: ["Custom", "Near-identical", "Similar", "Movies (long skip)", "Pixel-identical"];
     in-out property <int> similar_videos_visual_preset_index: 0;
+    out property <bool> similar_videos_pixel_identical: similar_videos_visual_preset_index == 4;
 
     // Audio fingerprint sub-mode
     in-out property <bool> similar_videos_audio_check_content: false;
@@ -317,10 +318,10 @@ export global Settings {
     in-out property <[length]> similar_images_column_size: [35px, 80px, 80px, 80px, name_px, path_px, mod_px];
     in-out property <[length]> similar_images_column_weights: [35px, 80px, 80px, 80px, name_px, path_px, mod_px];
     in-out property <[bool]> similar_images_column_locked: [false, false, false, false, false, false, true];
-    in-out property <[string]> similar_videos_column_name: ["Selection", "Size", "File Name", "Path", "Dimensions", "Duration", "Bitrate", "Fps", "Codec", "Modification Date"];
-    in-out property <[length]> similar_videos_column_size: [35px, size_px, name_px, path_px, 80px, 30px, 30px, 80px, 80px, mod_px];
-    in-out property <[length]> similar_videos_column_weights: [35px, size_px, name_px, path_px, 80px, 30px, 30px, 80px, 80px, mod_px];
-    in-out property <[bool]> similar_videos_column_locked: [false, true, false, false, false, false, false, false, false, true];
+    in-out property <[string]> similar_videos_column_name: ["Selection", "Size", "File Name", "Path", "Dimensions", "Duration", "Bitrate", "Fps", "Codec", "Modification Date", "Differences"];
+    in-out property <[length]> similar_videos_column_size: [35px, size_px, name_px, path_px, 80px, 30px, 30px, 80px, 80px, mod_px, path_px];
+    in-out property <[length]> similar_videos_column_weights: [35px, size_px, name_px, path_px, 80px, 30px, 30px, 80px, 80px, mod_px, path_px];
+    in-out property <[bool]> similar_videos_column_locked: [false, true, false, false, false, false, false, false, false, true, false];
     in-out property <[string]> similar_music_column_name: ["Selection", "Size", "File Name", "Title", "Artist", "Year", "Bitrate", "Length", "Genre", "Path", "Modification Date"];
     in-out property <[length]> similar_music_column_size: [35px, size_px, name_px, 80px, 80px, 80px, 80px, 80px, 80px, path_px, mod_px];
     in-out property <[length]> similar_music_column_weights: [35px, size_px, name_px, 80px, 80px, 80px, 80px, 80px, 80px, path_px, mod_px];

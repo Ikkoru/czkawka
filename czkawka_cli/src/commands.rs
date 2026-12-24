@@ -690,6 +690,13 @@ pub struct SimilarVideosArgs {
     pub check_audio_content: bool,
     #[clap(
         long,
+        conflicts_with = "check_audio_content",
+        help = "Find only videos with exactly the same frames and tell what else differs in them",
+        long_help = "Finds only videos with exactly the same frames, for example with another audio, metadata or container, and tells what differs. Files that are identical copies of others are left out, use the dup command to find them. Other options of comparing are not used."
+    )]
+    pub pixel_identical: bool,
+    #[clap(
+        long,
         default_value_t = DEFAULT_AUDIO_SIMILARITY_PERCENT,
         value_parser = parse_audio_similarity_percent,
         help = "Minimum percentage of matching audio content (0.0-100.0)",

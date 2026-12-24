@@ -316,6 +316,8 @@ Finds visually similar videos using perceptual frame hashing. Requires **ffmpeg*
 
 An optional audio mode computes audio fingerprints and compares them independently of the visual match.
 
+`SimilarVideosParameters::new(...).with_pixel_identical(true)` finds only videos with exactly the same decoded frames. `VideosEntry::differences` then lists what else is not the same in the group, and `differences::format_differences` changes it into a text. Files that are byte-for-byte copies are left out.
+
 **Integration:**
 
 ```rust

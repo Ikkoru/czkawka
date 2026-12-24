@@ -204,11 +204,12 @@ fn translate_items(app: &MainWindow) {
         .set_subsettings_videos_min_matching_windows_text(flk!("subsettings_videos_min_matching_windows").into());
     translation.set_subsettings_videos_subclip_min_match_text(flk!("subsettings_videos_subclip_min_match").into());
 
-    let visual_preset_names: [SharedString; 4] = [
+    let visual_preset_names: [SharedString; 5] = [
         flk!("subsettings_videos_visual_preset_custom").into(),
         flk!("subsettings_videos_visual_preset_near_identical").into(),
         flk!("subsettings_videos_visual_preset_similar").into(),
         flk!("subsettings_videos_visual_preset_movies").into(),
+        flk!("subsettings_videos_visual_preset_pixel_identical").into(),
     ];
     settings.set_similar_videos_visual_preset_names(ModelRc::new(VecModel::from(visual_preset_names.to_vec())));
     apply_similar_videos_visual_preset(app);
@@ -668,6 +669,7 @@ fn translate_items(app: &MainWindow) {
     let genre = flk!("column_genre");
     let fps = flk!("column_fps");
     let codec = flk!("column_codec");
+    let differences = flk!("column_differences");
     let duration = flk!("column_duration");
     let type_of_error = flk!("column_type_of_error");
     let symlink_name = flk!("column_symlink_name");
@@ -709,6 +711,7 @@ fn translate_items(app: &MainWindow) {
         &fps,
         &codec,
         &mod_date,
+        &differences,
     ]));
     settings.set_similar_music_column_name(fnm(&[
         &selection, &size, &file_name, &title, &artist, &year, &bitrate, &length, &genre, &path, &mod_date,
@@ -826,7 +829,7 @@ fn apply_similar_videos_visual_preset(app: &MainWindow) {
     drop(items);
     let Some(preset) = preset else { return };
     match preset {
-        SimilarVideosVisualPreset::Custom => {}
+        SimilarVideosVisualPreset::Custom | SimilarVideosVisualPreset::PixelIdentical => {}
         // Near-identical: strict tolerance, dense sampling, default skip.
         SimilarVideosVisualPreset::NearIdentical => {
             settings.set_similar_videos_sub_current_similarity(3.0);

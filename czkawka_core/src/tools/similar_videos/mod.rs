@@ -1,4 +1,7 @@
 pub mod core;
+pub mod differences;
+pub mod frames_hash;
+pub mod pixel_identical;
 pub mod traits;
 
 #[cfg(test)]
@@ -15,7 +18,10 @@ use rusty_chromaprint::Configuration;
 use serde::{Deserialize, Serialize};
 use similario_core::VideoSignature;
 
-use crate::common::{model::FileEntry, tool_data::CommonToolData, traits::ResultEntry};
+use crate::{
+    common::{model::FileEntry, tool_data::CommonToolData, traits::ResultEntry},
+    tools::similar_videos::differences::VideoDifference,
+};
 
 pub const MAX_TOLERANCE: i32 = 20;
 
@@ -66,6 +72,30 @@ pub struct VideosEntry {
 
     #[serde(skip)] // Saving it to cache is bad idea, because cache can be moved to another locations
     pub thumbnail_path: Option<PathBuf>,
+
+    // Never set in entries saved to the cache, so it does not change its format
+    #[serde(skip_deserializing, skip_serializing_if = "Vec::is_empty")]
+    pub differences: Vec<VideoDifference>,
+}
+
+impl VideosEntry {
+    fn new(path: PathBuf, size: u64, modified_date: u64) -> Self {
+        Self {
+            path,
+            size,
+            modified_date,
+            signature: None,
+            error: String::new(),
+            fps: None,
+            codec: None,
+            bitrate: None,
+            width: None,
+            height: None,
+            duration: None,
+            thumbnail_path: None,
+            differences: Vec::new(),
+        }
+    }
 }
 
 /// Minimal cache entry used to persist audio fingerprint data for video files.
@@ -105,21 +135,7 @@ impl ResultEntry for VideosEntry {
 
 impl FileEntry {
     fn into_videos_entry(self) -> VideosEntry {
-        VideosEntry {
-            size: self.size,
-            path: self.path,
-            modified_date: self.modified_date,
-
-            signature: None,
-            error: String::new(),
-            fps: None,
-            codec: None,
-            bitrate: None,
-            width: None,
-            height: None,
-            duration: None,
-            thumbnail_path: None,
-        }
+        VideosEntry::new(self.path, self.size, self.modified_date)
     }
 
     pub(crate) fn into_video_audio_entry(self) -> VideoAudioEntry {
@@ -155,6 +171,8 @@ pub struct SimilarVideosParameters {
     pub maximum_difference: f64,
     pub audio_length_ratio: f64,
     pub audio_min_duration_seconds: u32,
+
+    pub pixel_identical: bool,
 }
 
 impl SimilarVideosParameters {
@@ -208,7 +226,16 @@ impl SimilarVideosParameters {
             maximum_difference,
             audio_length_ratio,
             audio_min_duration_seconds,
+            pixel_identical: false,
         }
+    }
+
+    /// Finds only videos with exactly the same frames and tells what else differs in them. Copies that are identical
+    /// also as files are left out. Has no effect with `check_audio_content`, other options of comparing are not used.
+    #[must_use]
+    pub fn with_pixel_identical(mut self, pixel_identical: bool) -> Self {
+        self.pixel_identical = pixel_identical;
+        self
     }
 }
 

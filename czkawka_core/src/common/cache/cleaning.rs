@@ -31,7 +31,7 @@ use crate::{
         exif_remover::ExifEntry,
         same_music::MusicEntry,
         similar_images::ImagesEntry,
-        similar_videos::VideosEntry,
+        similar_videos::{VideosEntry, pixel_identical::VideoPixelsEntry},
         video_optimizer::{VideoCropEntry, VideoTranscodeEntry},
     },
 };
@@ -185,6 +185,7 @@ enum CacheType {
     MusicFingerprints,
     SimilarImages,
     SimilarVideos,
+    SimilarVideosPixels,
     BrokenFiles,
     ExifRemover,
     VideoTranscode,
@@ -211,6 +212,8 @@ impl CacheType {
             && filename.ends_with(".bin")
         {
             Some(Self::SimilarVideos)
+        } else if filename == format!("cache_similar_videos_pixels_{CACHE_VERSION}.bin") {
+            Some(Self::SimilarVideosPixels)
         } else if filename == format!("cache_broken_files_{CACHE_BROKEN_FILES_VERSION}.bin") {
             Some(Self::BrokenFiles)
         } else if filename == format!("cache_exif_remover_{CACHE_EXIF_VERSION}.bin") {
@@ -321,6 +324,9 @@ pub fn clean_all_cache_files(
             }
             CacheType::SimilarVideos => {
                 clean_cache_file_typed::<VideosEntry>(&path, stop_flag, &checked_entries, &all_entries)
+            }
+            CacheType::SimilarVideosPixels => {
+                clean_cache_file_typed::<VideoPixelsEntry>(&path, stop_flag, &checked_entries, &all_entries)
             }
             CacheType::BrokenFiles => {
                 clean_cache_file_typed::<BrokenEntry>(&path, stop_flag, &checked_entries, &all_entries)
@@ -667,6 +673,10 @@ mod tests {
         assert!(matches!(
             CacheType::from_filename(&format!("cache_similar_videos_{CACHE_VIDEO_VERSION}__10.bin")),
             Some(CacheType::SimilarVideos)
+        ));
+        assert!(matches!(
+            CacheType::from_filename(&format!("cache_similar_videos_pixels_{CACHE_VERSION}.bin")),
+            Some(CacheType::SimilarVideosPixels)
         ));
         assert!(matches!(
             CacheType::from_filename(&format!("cache_broken_files_{CACHE_BROKEN_FILES_VERSION}.bin")),

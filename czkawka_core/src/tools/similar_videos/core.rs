@@ -50,6 +50,16 @@ impl SimilarVideos {
         }
     }
 
+    fn mode(&self) -> SimilarVideosMode {
+        if self.params.check_audio_content {
+            SimilarVideosMode::AudioContent
+        } else if self.params.pixel_identical {
+            SimilarVideosMode::PixelIdentical
+        } else {
+            SimilarVideosMode::VisualHash
+        }
+    }
+
     fn signature_config(&self) -> SignatureConfig {
         SignatureConfig {
             skip_secs: f64::from(self.params.skip_forward_amount),
@@ -95,11 +105,7 @@ impl SimilarVideos {
             } => {
                 self.common_data.text_messages.warnings.extend(warnings);
 
-                let mode = if self.params.check_audio_content {
-                    SimilarVideosMode::AudioContent
-                } else {
-                    SimilarVideosMode::VisualHash
-                };
+                let mode = self.mode();
                 let progress_handler = prepare_thread_handler_common(
                     progress_sender,
                     ToolStage::SimilarVideos(mode, SimilarVideosStage::HidingHardLinks),
@@ -171,7 +177,7 @@ impl SimilarVideos {
         file_entry
     }
 
-    fn read_video_properties(mut file_entry: VideosEntry) -> VideosEntry {
+    pub(super) fn read_video_properties(mut file_entry: VideosEntry) -> VideosEntry {
         match VideoMetadata::from_path(&file_entry.path) {
             Ok(metadata) => {
                 file_entry.fps = metadata.fps;
@@ -202,11 +208,7 @@ impl SimilarVideos {
 
         let (loaded_hash_map, records_already_cached, non_cached_files_to_check) = self.load_cache_at_start();
 
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
+        let mode = self.mode();
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
             ToolStage::SimilarVideos(mode, SimilarVideosStage::CalculatingHashes),
@@ -274,7 +276,7 @@ impl SimilarVideos {
         }
     }
 
-    fn count_groups(&mut self) {
+    pub(super) fn count_groups(&mut self) {
         if self.common_data.use_reference_folders {
             for (_fe, vector) in &self.similar_referenced_vectors {
                 self.information.number_of_duplicates += vector.len();
@@ -294,11 +296,7 @@ impl SimilarVideos {
         progress_sender: Option<&Sender<ProgressData>>,
         stop_flag: &Arc<AtomicBool>,
     ) -> WorkContinueStatus {
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
+        let mode = self.mode();
         let stage = if self.params.check_audio_content {
             ToolStage::SimilarVideos(mode, SimilarVideosStage::CreatingAudioThumbnails)
         } else {
@@ -448,7 +446,7 @@ impl SimilarVideos {
     }
 
     #[fun_time(message = "remove_from_reference_folders", level = "debug")]
-    fn remove_from_reference_folders(&mut self) {
+    pub(super) fn remove_from_reference_folders(&mut self) {
         if self.common_data.use_reference_folders {
             self.similar_referenced_vectors = self
                 .common_data
@@ -466,11 +464,7 @@ impl SimilarVideos {
             return WorkContinueStatus::Continue;
         }
 
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
+        let mode = self.mode();
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
             ToolStage::SimilarVideos(mode, SimilarVideosStage::LoadingAudioCache(CacheLoadPhase::Loading)),
@@ -581,11 +575,7 @@ impl SimilarVideos {
             .filter(|e| e.audio_duration_seconds >= audio_min_duration_seconds)
             .collect();
 
-        let mode = if self.params.check_audio_content {
-            SimilarVideosMode::AudioContent
-        } else {
-            SimilarVideosMode::VisualHash
-        };
+        let mode = self.mode();
         let progress_handler = prepare_thread_handler_common(
             progress_sender,
             ToolStage::SimilarVideos(mode, SimilarVideosStage::ComparingAudioFingerprints),
@@ -739,18 +729,8 @@ fn exclude_same_size_and_resolution(
 
 fn audio_entry_to_videos_entry(ae: &VideoAudioEntry) -> VideosEntry {
     VideosEntry {
-        path: ae.path.clone(),
-        size: ae.size,
-        modified_date: ae.modified_date,
-        signature: None,
-        error: String::new(),
-        fps: None,
-        codec: None,
-        bitrate: None,
-        width: None,
-        height: None,
         duration: Some(f64::from(ae.audio_duration_seconds)),
-        thumbnail_path: None,
+        ..VideosEntry::new(ae.path.clone(), ae.size, ae.modified_date)
     }
 }
 

@@ -12,21 +12,23 @@ use czkawka_core::{
         similar_videos::{
             SimilarVideos, SimilarVideosParameters, VideosEntry,
             core::{format_bitrate_opt, format_duration_opt},
+            differences::format_differences,
         },
     },
 };
 use humansize::{BINARY, format_size};
 use rayon::prelude::*;
-use slint::{SharedString, Weak};
+use slint::{ComponentHandle, SharedString, Weak};
 
 use crate::{
-    ActiveTab, MainWindow,
+    ActiveTab, GuiState, MainWindow,
     common::{MAX_INT_DATA_SIMILAR_VIDEOS, MAX_STR_DATA_SIMILAR_VIDEOS, split_u64_into_i32s},
     connect_scan::{
         MessagesData, PlainRow, RowContent, ScanData, finish_scan, get_dt_timestamp_string, get_text_messages,
         grouped_rows, reset_selection_at_end, rows_into_model, set_common_settings, set_tab_info_text,
     },
     flk,
+    settings::combo_box::{SimilarVideosVisualPreset, StringComboBoxItems},
 };
 
 pub(crate) fn scan_similar_videos(a: Weak<MainWindow>, sd: ScanData) {
@@ -53,7 +55,10 @@ pub(crate) fn scan_similar_videos(a: Weak<MainWindow>, sd: ScanData) {
                 sd.custom_settings.similar_videos_audio_maximum_difference as f64,
                 sd.custom_settings.similar_videos_audio_length_ratio as f64,
                 sd.custom_settings.similar_videos_audio_min_duration_seconds,
-            );
+            )
+            .with_pixel_identical(is_pixel_identical(
+                sd.custom_settings.similar_videos_visual_preset_index,
+            ));
             let mut tool = SimilarVideos::new(params);
             set_common_settings(&mut tool, &sd.custom_settings);
 
@@ -101,6 +106,12 @@ pub(crate) fn scan_similar_videos(a: Weak<MainWindow>, sd: ScanData) {
         })
         .expect("Cannot start thread - not much we can do here");
 }
+fn is_pixel_identical(preset_index: i32) -> bool {
+    StringComboBoxItems::get_items()
+        .similar_videos_visual_preset
+        .get(preset_index as usize)
+        .is_some_and(|preset| preset.value == SimilarVideosVisualPreset::PixelIdentical)
+}
 fn write_similar_videos_results(
     app: &MainWindow,
     rows: Vec<PlainRow>,
@@ -114,6 +125,10 @@ fn write_similar_videos_results(
     let scanning_time_str = crate::screenshots::scan_time(info.scanning_time);
 
     app.set_similar_videos_model(rows_into_model(rows));
+    app.global::<GuiState>().set_similar_videos_differences_visible(
+        !sd.custom_settings.similar_videos_audio_check_content
+            && is_pixel_identical(sd.custom_settings.similar_videos_visual_preset_index),
+    );
     if let Some(critical) = messages_data.critical {
         finish_scan(app, ActiveTab::SimilarVideos, critical.into());
     } else {
@@ -159,6 +174,7 @@ fn prepare_data_model_similar_videos(fe: VideosEntry) -> RowContent {
         fps.into(),
         codec.into(),
         get_dt_timestamp_string(fe.get_modified_date()).into(),
+        format_differences(&fe.differences).into(),
         preview_path.into(),
     ];
     let data_model_str = data_model_str_arr.to_vec();

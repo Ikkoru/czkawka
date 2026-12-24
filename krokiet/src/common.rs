@@ -165,6 +165,7 @@ pub enum StrDataSimilarVideos {
     Fps,
     Codec,
     ModificationDate,
+    Differences,
     PreviewPath,
 }
 pub const MAX_STR_DATA_SIMILAR_VIDEOS: usize = StrDataSimilarVideos::PreviewPath as usize + 1;
@@ -440,6 +441,7 @@ impl ActiveTab {
                 StrDataSimilarVideos::Name
                 | StrDataSimilarVideos::Path
                 | StrDataSimilarVideos::Codec
+                | StrDataSimilarVideos::Differences
                 | StrDataSimilarVideos::PreviewPath => SortIdx::StrIdx(str_idx),
                 StrDataSimilarVideos::ModificationDate => SortIdx::IntIdxPair(
                     IntDataSimilarVideos::ModificationDatePart1 as i32,

@@ -231,7 +231,8 @@ Finds visually or acoustically similar videos. Visual mode samples frames (engin
 Toggle at the top: **Compare by audio fingerprint** - switches between visual and audio comparison mode.
 
 **Visual mode** (default):
-- Quick preset: Custom / Near-identical / Similar / Movies (long skip). Non-custom presets set the sliders below automatically.
+- Quick preset: Custom / Near-identical / Similar / Movies (long skip) / Pixel-identical. Non-custom presets set the sliders below automatically, except Pixel-identical, which does not use them.
+- Pixel-identical finds only videos with exactly the same decoded frames. The Differences column, shown only for its results, lists what else is not the same in a group, with the values of each file: audio, other streams (subtitles, covers, chapters), video encoding (lossless re-encode), container, frame rate, display settings (rotation, pixel aspect, colors) and metadata. Files that are byte-for-byte copies are left out (their number is shown after the scan), use Duplicate Files for them.
 - When Custom (sliders are shown only then): Max difference (0-20, default 15), Skip duration [s] (0-300, default 15, capped at 15% of the video length), Video hash duration - length of every sampled window (2-60 s, default 10), Window count (1-20, default 5), Duration tolerance [%] (0-100, default 20), Min matching windows (20-100%, default 60%), Subclip min match (20-100%, default 50%)
 - Letterbox crop detect (Custom only, on by default)
 - Preset values (max difference / windows / skip / hash duration / duration tolerance / min windows / subclip): Near-identical 3 / 8 / 15 / 10 / 10% / 80% / 70%; Similar 14 / 5 / 15 / 10 / 25% / 50% / 40%; Movies (long skip) 8 / 8 / 90 / 12 / 15% / 60% / 50%
