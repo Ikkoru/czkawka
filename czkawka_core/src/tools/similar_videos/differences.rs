@@ -11,6 +11,10 @@ use serde::{Deserialize, Serialize};
 
 use crate::{common::process_utils::run_command_interruptible, flc, tools::similar_videos::core::format_bitrate_opt};
 
+mod sound;
+pub(crate) use sound::compare_sounds;
+use sound::{Track, collect_tracks, describe_audio, hash_audio};
+
 const MAX_SHOWN_TAGS: usize = 4;
 const MAX_SHOWN_TAG_LENGTH: usize = 60;
 
@@ -147,6 +151,7 @@ struct Property {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct VideoDetails {
     audio: Property,
+    tracks: Vec<Track>,
     other_streams: String,
     video_encoding: Property,
     encoded_stream: String,
@@ -182,6 +187,7 @@ impl VideoDetails {
         let video = probe.streams.iter().find(|stream| stream.is_main_video());
         Self {
             audio: describe_audio(probe, audio_hashes),
+            tracks: collect_tracks(probe, audio_hashes),
             other_streams: describe_other_streams(probe),
             video_encoding: video.map_or_default(|video| Property {
                 key: format!("{} {}", video.codec_name, video.profile),
@@ -232,41 +238,6 @@ fn set_unknown_bitrates(streams: &mut [ProbeStream], packets: &str) {
         {
             stream.bit_rate = Some(format!("{:.0}", bytes * 8.0 / seconds));
         }
-    }
-}
-
-// Decoded sound is compared, because the encoded one differs between containers
-fn hash_audio(path: &Path, stop_flag: &Arc<AtomicBool>) -> Result<Vec<String>, String> {
-    let mut command = Command::new("ffmpeg");
-    command.args(["-nostdin", "-v", "error", "-i"]).arg(path).args([
-        "-map",
-        "0:a",
-        "-c:a",
-        "pcm_s32le",
-        "-f",
-        "streamhash",
-        "-hash",
-        "murmur3",
-        "-",
-    ]);
-    let output = run(command, stop_flag)?;
-    let hashes = output.lines().filter_map(|line| line.split_once('='));
-    Ok(hashes.map(|(_, hash)| hash.trim().to_string()).collect())
-}
-
-fn describe_audio(probe: &Probe, hashes: &[String]) -> Property {
-    let streams = || probe.streams.iter().filter(|stream| stream.codec_type == "audio");
-    let describe = |stream: &ProbeStream| {
-        let channels = stream.channels.map(|channels| format!("{channels}ch"));
-        let layout = stream.channel_layout.clone().or(channels).unwrap_or_default();
-        stream.describe(&[layout, stream.bitrate()])
-    };
-    Property {
-        key: streams()
-            .zip(hashes)
-            .map(|(stream, hash)| stream.describe(std::slice::from_ref(hash)))
-            .join(" + "),
-        text: streams().map(describe).join(" + "),
     }
 }
 

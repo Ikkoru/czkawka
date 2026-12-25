@@ -32,13 +32,32 @@ pub struct CommandOutput {
     pub stderr: String,
 }
 
+pub struct BinaryCommandOutput {
+    pub status: std::process::ExitStatus,
+    pub stdout: Vec<u8>,
+    pub stderr: String,
+}
+
 // Remember - Ok returned by this function does not necessarily mean that the command executed successfully
 // it only means that the command was executed and its output was captured.
 // The actual success of the command should be determined by checking the `status` field of the returned `CommandOutput`.
 pub fn run_command_interruptible(
-    mut command: Command,
+    command: Command,
     stop_flag: &Arc<AtomicBool>,
 ) -> Option<Result<CommandOutput, String>> {
+    let output = run_command_interruptible_binary(command, stop_flag)?;
+    Some(output.map(|output| CommandOutput {
+        status: output.status,
+        stdout: String::from_utf8_lossy(&output.stdout).to_string(),
+        stderr: output.stderr,
+    }))
+}
+
+/// Like `run_command_interruptible`, but for commands that print something else than text.
+pub fn run_command_interruptible_binary(
+    mut command: Command,
+    stop_flag: &Arc<AtomicBool>,
+) -> Option<Result<BinaryCommandOutput, String>> {
     if stop_flag.load(Ordering::Relaxed) {
         return None;
     }
@@ -143,9 +162,9 @@ pub fn run_command_interruptible(
         return Some(Err("Failed to unwrap stderr Arc".to_string()));
     };
 
-    Some(Ok(CommandOutput {
+    Some(Ok(BinaryCommandOutput {
         status,
-        stdout: String::from_utf8_lossy(&stdout).to_string(),
+        stdout,
         stderr: String::from_utf8_lossy(&stderr).to_string(),
     }))
 }

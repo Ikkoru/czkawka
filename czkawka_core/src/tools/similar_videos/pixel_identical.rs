@@ -28,7 +28,7 @@ use crate::{
     flc,
     tools::similar_videos::{
         SimilarVideos, VideosEntry,
-        differences::{VideoDetails, find_differences},
+        differences::{VideoDetails, compare_sounds, find_differences},
         frames_hash::{FfmpegHasher, FramesHash, Step},
     },
 };
@@ -373,6 +373,17 @@ fn describe_group(group: &[VideoPixelsEntry], stop_flag: &Arc<AtomicBool>) -> (V
         }
     }
     if details.len() > 1 {
+        let paths = described
+            .iter()
+            .map(|idx| group[*idx].path.as_path())
+            .collect::<Vec<_>>();
+        if let Err((path, reason)) = compare_sounds(&paths, &mut details, stop_flag) {
+            warnings.push(flc!(
+                "core_failed_to_compare_video",
+                file = path.to_string_lossy(),
+                reason = reason
+            ));
+        }
         for (idx, differences) in described.into_iter().zip(find_differences(&details)) {
             videos[idx].differences = differences;
         }

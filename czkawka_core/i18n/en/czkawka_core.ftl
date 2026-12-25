@@ -49,6 +49,12 @@ core_video_difference_display_settings = Display settings
 core_video_difference_metadata = Metadata
 core_video_difference_file_structure = Only the file structure
 core_video_difference_none = none
+core_video_sound_identical = identical
+core_video_sound_similar_quality = similar quality
+core_video_sound_better_quality = better quality
+core_video_sound_worse_quality = worse quality
+core_video_sound_partly_different = partly different
+core_video_sound_different = different
 
 core_invalid_symlink_infinite_recursion = Infinite recursion
 core_invalid_symlink_non_existent_destination = Non-existent destination file
