@@ -117,6 +117,21 @@ fn audio_bitrate_written_only_by_some_containers_is_not_a_difference() {
 }
 
 #[test]
+fn unknown_bitrate_is_calculated_from_packets() {
+    let mut probe = serde_json::from_str::<Probe>(BASE).unwrap();
+    // The last value can be followed by side data, and a duration can be missing
+    let packets = "0,0.5,1000\n1,0.02,100\n0,0.5,3000,\n1,0.02,300,Skip Samples\n0,N/A,9\n";
+    set_unknown_bitrates(&mut probe.streams, packets);
+    let bitrates = probe.streams.iter().map(|stream| stream.bit_rate.clone().unwrap());
+    // Audio has it in the container
+    assert_eq!(bitrates.collect::<Vec<_>>(), vec!["32000", "128000"]);
+
+    probe.streams[1].bit_rate = None;
+    set_unknown_bitrates(&mut probe.streams, packets);
+    assert_eq!(probe.streams[1].bit_rate.as_deref(), Some("80000"));
+}
+
+#[test]
 fn encoded_video_can_differ_between_containers() {
     let mkv = BASE.replace("mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm");
     assert_eq!(

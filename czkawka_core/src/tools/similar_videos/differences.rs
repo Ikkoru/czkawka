@@ -127,6 +127,11 @@ impl ProbeStream {
             .join(" ")
     }
 
+    // Matroska does not store it
+    fn has_unknown_bitrate(&self) -> bool {
+        self.bit_rate.is_none() && (self.codec_type == "audio" || self.is_main_video())
+    }
+
     fn bitrate(&self) -> String {
         format_bitrate_opt(self.bit_rate.as_ref().and_then(|bitrate| bitrate.parse().ok()))
     }
@@ -159,7 +164,11 @@ impl VideoDetails {
             .args(["-of", "json"])
             .arg(path);
         let output = run(command, stop_flag)?;
-        let probe = serde_json::from_str::<Probe>(&output).map_err(|e| e.to_string())?;
+        let mut probe = serde_json::from_str::<Probe>(&output).map_err(|e| e.to_string())?;
+        if probe.streams.iter().any(ProbeStream::has_unknown_bitrate) {
+            let packets = read_packets(path, stop_flag)?;
+            set_unknown_bitrates(&mut probe.streams, &packets);
+        }
         let has_audio = probe.streams.iter().any(|stream| stream.codec_type == "audio");
         let audio_hashes = if has_audio {
             hash_audio(path, stop_flag)?
@@ -193,6 +202,36 @@ fn run(command: Command, stop_flag: &Arc<AtomicBool>) -> Result<String, String> 
         Ok(output.stdout)
     } else {
         Err(output.stderr.lines().join(" "))
+    }
+}
+
+// Lines with an index of a stream, a duration in seconds and a size in bytes
+fn read_packets(path: &Path, stop_flag: &Arc<AtomicBool>) -> Result<String, String> {
+    let mut command = Command::new("ffprobe");
+    command
+        .args(["-v", "error", "-show_entries", "packet=stream_index,duration_time,size"])
+        .args(["-of", "csv=p=0"])
+        .arg(path);
+    run(command, stop_flag)
+}
+
+fn set_unknown_bitrates(streams: &mut [ProbeStream], packets: &str) {
+    let mut totals: BTreeMap<usize, (f64, f64)> = BTreeMap::new();
+    for line in packets.lines() {
+        let mut values = line.split(',').map(|value| value.trim().parse::<f64>());
+        if let (Some(Ok(index)), Some(Ok(duration)), Some(Ok(size))) = (values.next(), values.next(), values.next()) {
+            let (all_seconds, all_bytes) = totals.entry(index as usize).or_default();
+            *all_seconds += duration;
+            *all_bytes += size;
+        }
+    }
+    for (index, stream) in streams.iter_mut().enumerate() {
+        if let Some((seconds, bytes)) = totals.get(&index)
+            && *seconds > 0.0
+            && stream.has_unknown_bitrate()
+        {
+            stream.bit_rate = Some(format!("{:.0}", bytes * 8.0 / seconds));
+        }
     }
 }
 
