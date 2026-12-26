@@ -27,6 +27,7 @@ use crate::{
         MessagesData, PlainRow, RowContent, ScanData, finish_scan, get_dt_timestamp_string, get_text_messages,
         grouped_rows, reset_selection_at_end, rows_into_model, set_common_settings, set_tab_info_text,
     },
+    connect_sort::set_sort_buttons,
     flk,
     settings::combo_box::{SimilarVideosVisualPreset, StringComboBoxItems},
 };
@@ -129,6 +130,7 @@ fn write_similar_videos_results(
         !sd.custom_settings.similar_videos_audio_check_content
             && is_pixel_identical(sd.custom_settings.similar_videos_visual_preset_index),
     );
+    set_sort_buttons(app);
     if let Some(critical) = messages_data.critical {
         finish_scan(app, ActiveTab::SimilarVideos, critical.into());
     } else {

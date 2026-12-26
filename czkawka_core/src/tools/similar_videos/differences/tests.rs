@@ -1,4 +1,4 @@
-use super::*;
+use super::{tags::MAX_SHOWN_TAG_LENGTH, *};
 
 const BASE: &str = r#"{
     "streams": [
@@ -156,9 +156,52 @@ fn only_a_few_short_tags_are_shown() {
 }
 
 #[test]
+fn tags_set_by_programs_are_less_important_and_shown_last() {
+    let saved_again = r#""creation_time": "2020", "encoder": "lavf", "title": "First""#;
+    let importance = |tags: &str| {
+        let differences = find_differences(&[base(), with("\"title\": \"First\"", tags)]);
+        differences[1][0].importance
+    };
+    assert_eq!(importance(saved_again), DifferenceImportance::MinorMetadata);
+    let renamed = saved_again.replace("First", "Second");
+    assert_eq!(importance(&renamed), DifferenceImportance::Metadata);
+    assert_eq!(
+        compare(base(), with("\"title\": \"First\"", &renamed))[1][0].1,
+        "title=Second, creation_time=2020, encoder=lavf"
+    );
+}
+
+#[test]
+fn the_most_important_differences_are_shown_first() {
+    let json = BASE
+        .replace("First", "Second")
+        .replace("30000/1001", "30/1")
+        .replace("\"High\"", "\"Main\"")
+        .replace("mov,mp4,m4a,3gp,3g2,mj2", "matroska,webm")
+        .replace("\"chapters\": []", "\"chapters\": [{}]")
+        .replace("\"1:1\"", "\"4:3\"");
+    let kinds = compare(base(), details(&json, "b", "v"))[0]
+        .iter()
+        .map(|d| d.0)
+        .collect::<Vec<_>>();
+    assert_eq!(
+        kinds,
+        vec![
+            VideoDifferenceKind::Audio,
+            VideoDifferenceKind::OtherStreams,
+            VideoDifferenceKind::DisplaySettings,
+            VideoDifferenceKind::FrameRate,
+            VideoDifferenceKind::Metadata,
+            VideoDifferenceKind::VideoEncoding,
+            VideoDifferenceKind::Container,
+        ]
+    );
+}
+
+#[test]
 fn differences_are_joined_into_one_text() {
     let difference = |kind: VideoDifferenceKind, value: &str| VideoDifference {
-        importance: kind.importance(None),
+        importance: kind.importance(None, false),
         kind,
         value: value.to_string(),
     };

@@ -1,6 +1,5 @@
 use std::{
-    collections::{BTreeMap, BTreeSet},
-    fmt::Write,
+    collections::BTreeMap,
     path::Path,
     process::Command,
     sync::{Arc, atomic::AtomicBool},
@@ -13,23 +12,25 @@ use crate::{common::process_utils::run_command_interruptible, flc, tools::simila
 
 mod importance;
 mod sound;
+mod tags;
 pub use importance::{DifferenceImportance, importance_of_differences};
 pub(crate) use sound::compare_sounds;
 use sound::{Track, collect_tracks, describe_audio, hash_audio};
-
-const MAX_SHOWN_TAGS: usize = 4;
-const MAX_SHOWN_TAG_LENGTH: usize = 60;
+use tags::{collect_tags, different_tags, only_minor_tags_differ};
 
 /// What can differ in files with exactly the same frames, in the order of showing it.
+///
+/// The most important ones are the first. Metadata can be long and hide the ones after it, but other columns show
+/// them too.
 #[derive(Clone, Copy, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub enum VideoDifferenceKind {
     Audio,
     OtherStreams,
+    DisplaySettings,
+    FrameRate,
+    Metadata,
     VideoEncoding,
     Container,
-    FrameRate,
-    DisplaySettings,
-    Metadata,
     /// Nothing else differs, for example only the order of data in the file
     FileStructure,
 }
@@ -304,38 +305,6 @@ fn describe_display_settings(video: &ProbeStream) -> String {
     .join(" ")
 }
 
-// Written by programs to describe the container or the stream, which are compared in other ways
-fn is_technical_tag(name: &str) -> bool {
-    const NAMES: [&str; 7] = [
-        "duration",
-        "language",
-        "handler_name",
-        "vendor_id",
-        "major_brand",
-        "minor_version",
-        "compatible_brands",
-    ];
-    const STARTS: [&str; 4] = ["bps", "number_of_", "_statistics_", "source_id"];
-    NAMES.contains(&name) || STARTS.iter().any(|start| name.starts_with(start))
-}
-
-fn collect_tags(probe: &Probe) -> BTreeMap<String, String> {
-    let stream_tags = probe
-        .streams
-        .iter()
-        .flat_map(|stream| stream.tags.iter().map(|tag| (format!("{} ", stream.codec_type), tag)));
-    probe
-        .format
-        .tags
-        .iter()
-        .map(|tag| (String::new(), tag))
-        .chain(stream_tags)
-        .map(|(stream, (name, value))| (stream, name.to_lowercase(), value.trim().to_string()))
-        .filter(|(_, name, value)| !is_technical_tag(name) && !value.is_empty())
-        .map(|(stream, name, value)| (format!("{stream}{name}"), value))
-        .collect()
-}
-
 /// For every file, its values of the things that are not the same in all files.
 pub(crate) fn find_differences(files: &[VideoDetails]) -> Vec<Vec<VideoDifference>> {
     let same = |get: fn(&VideoDetails) -> &String| {
@@ -353,16 +322,17 @@ pub(crate) fn find_differences(files: &[VideoDetails]) -> Vec<Vec<VideoDifferenc
             files.iter().map(|file| file.audio.clone()).collect(),
         ),
         (VideoDifferenceKind::OtherStreams, same(|file| &file.other_streams)),
-        (VideoDifferenceKind::VideoEncoding, video_encodings(files)),
-        (VideoDifferenceKind::Container, same(|file| &file.container)),
-        (VideoDifferenceKind::FrameRate, same(|file| &file.frame_rate)),
         (
             VideoDifferenceKind::DisplaySettings,
             same(|file| &file.display_settings),
         ),
+        (VideoDifferenceKind::FrameRate, same(|file| &file.frame_rate)),
         (VideoDifferenceKind::Metadata, different_tags(files)),
+        (VideoDifferenceKind::VideoEncoding, video_encodings(files)),
+        (VideoDifferenceKind::Container, same(|file| &file.container)),
     ];
 
+    let only_minor_tags = only_minor_tags_differ(files);
     let mut differences = vec![Vec::new(); files.len()];
     for (kind, properties) in properties {
         if properties.iter().map(|property| &property.key).all_equal() {
@@ -371,7 +341,7 @@ pub(crate) fn find_differences(files: &[VideoDetails]) -> Vec<Vec<VideoDifferenc
         for ((result, file), value) in differences.iter_mut().zip(files).zip(distinct_texts(&properties)) {
             result.push(VideoDifference {
                 kind,
-                importance: kind.importance(file.sound_importance),
+                importance: kind.importance(file.sound_importance, only_minor_tags),
                 value,
             });
         }
@@ -380,7 +350,7 @@ pub(crate) fn find_differences(files: &[VideoDetails]) -> Vec<Vec<VideoDifferenc
         let kind = VideoDifferenceKind::FileStructure;
         differences.fill(vec![VideoDifference {
             kind,
-            importance: kind.importance(None),
+            importance: kind.importance(None, false),
             value: String::new(),
         }]);
     }
@@ -406,49 +376,6 @@ fn video_encodings(files: &[VideoDetails]) -> Vec<Property> {
             encoding
         })
         .collect()
-}
-
-fn different_tags(files: &[VideoDetails]) -> Vec<Property> {
-    let names = files.iter().flat_map(|file| file.tags.keys()).collect::<BTreeSet<_>>();
-    let different = names
-        .into_iter()
-        .filter(|name| !files.iter().map(|file| file.tags.get(*name)).all_equal())
-        // The least interesting ones are the last, because only a few are shown
-        .sorted_by_key(|name| name.contains("encoder") || name.as_str() == "software")
-        .collect::<Vec<_>>();
-    files
-        .iter()
-        .map(|file| {
-            let tags = different
-                .iter()
-                .filter_map(|name| Some((*name, file.tags.get(*name)?)))
-                .collect::<Vec<_>>();
-            let mut text = tags
-                .iter()
-                .take(MAX_SHOWN_TAGS)
-                .map(|(name, value)| show_tag(name, value))
-                .join(", ");
-            if tags.len() > MAX_SHOWN_TAGS {
-                let _ = write!(text, ", +{}", tags.len() - MAX_SHOWN_TAGS);
-            }
-            Property {
-                key: tags.iter().map(|(name, value)| format!("{name}={value}")).join("\n"),
-                text,
-            }
-        })
-        .collect()
-}
-
-fn show_tag(name: &str, value: &str) -> String {
-    let value = value.split_whitespace().join(" ");
-    if value.chars().count() > MAX_SHOWN_TAG_LENGTH {
-        format!(
-            "{name}={}...",
-            value.chars().take(MAX_SHOWN_TAG_LENGTH).collect::<String>()
-        )
-    } else {
-        format!("{name}={value}")
-    }
 }
 
 // Things that differ, but look the same, are numbered

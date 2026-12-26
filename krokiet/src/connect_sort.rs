@@ -5,7 +5,7 @@ use slint::{ComponentHandle, Model, ModelRc, VecModel};
 use crate::{
     ActiveTab, Callabler, GuiState, MainWindow, SelectionAnchor, SingleMainListModel, SortColumnMode, SortMode,
     SortModel,
-    common::{SortIdx, connect_i32_into_u64},
+    common::{IntDataSimilarVideos, SortIdx, connect_i32_into_u64},
     connect_row_selection::recalculate_small_selection_if_needed,
     connect_translation::translate_sort_mode,
 };
@@ -67,11 +67,6 @@ pub(crate) fn connect_sort_column(app: &MainWindow) {
                         sort_column_mode == SortColumnMode::Descending,
                     )
                 }
-                SortIdx::GroupIntIdx(int_idx) => {
-                    let sort_function = |e: &SingleMainListModel| e.val_int.iter().nth(int_idx as usize);
-                    let reverse = sort_column_mode == SortColumnMode::Descending;
-                    sort_whole_groups(&model, active_tab, sort_function, reverse)
-                }
                 SortIdx::Selection => {
                     if sort_column_mode == SortColumnMode::Ascending {
                         let sort_function = |e: &SingleMainListModel| e.checked;
@@ -115,6 +110,8 @@ pub(crate) fn connect_sort(app: &MainWindow) {
             SortMode::FullName => sorts::sort_by_full_name(&current_model, active_tab),
             SortMode::Focus => sorts::sort_focus(&current_model, active_tab),
             SortMode::Reverse => sorts::reverse_sort(&current_model, active_tab),
+            SortMode::MostImportantDifferences => sort_groups_by_differences(&current_model, active_tab, true),
+            SortMode::LeastImportantDifferences => sort_groups_by_differences(&current_model, active_tab, false),
         };
 
         active_tab.set_tool_model(&app, new_model);
@@ -122,10 +119,9 @@ pub(crate) fn connect_sort(app: &MainWindow) {
 }
 
 pub(crate) fn set_sort_buttons(app: &MainWindow) {
-    let mut base_buttons = vec![SortMode::FullName, SortMode::Reverse, SortMode::Focus];
-    base_buttons.reverse();
-
-    let new_sort_model = base_buttons
+    let gui_state = app.global::<GuiState>();
+    let differences_visible = gui_state.get_similar_videos_differences_visible();
+    let new_sort_model = available_sort_modes(gui_state.get_active_tab(), differences_visible)
         .into_iter()
         .map(|e| SortModel {
             name: translate_sort_mode(e),
@@ -133,8 +129,16 @@ pub(crate) fn set_sort_buttons(app: &MainWindow) {
         })
         .collect::<Vec<_>>();
 
-    app.global::<GuiState>()
-        .set_sort_results_list(ModelRc::new(VecModel::from(new_sort_model)));
+    gui_state.set_sort_results_list(ModelRc::new(VecModel::from(new_sort_model)));
+}
+
+fn available_sort_modes(active_tab: ActiveTab, differences_visible: bool) -> Vec<SortMode> {
+    let mut modes = vec![SortMode::FullName, SortMode::Reverse, SortMode::Focus];
+    if active_tab == ActiveTab::SimilarVideos && differences_visible {
+        modes.extend([SortMode::MostImportantDifferences, SortMode::LeastImportantDifferences]);
+    }
+    modes.reverse();
+    modes
 }
 
 mod sorts {
@@ -219,6 +223,15 @@ fn common_sort_function<T: Ord>(
     new_model
 }
 
+fn sort_groups_by_differences(
+    model: &ModelRc<SingleMainListModel>,
+    active_tab: ActiveTab,
+    reverse: bool,
+) -> ModelRc<SingleMainListModel> {
+    let importance = |e: &SingleMainListModel| e.val_int.row_data(IntDataSimilarVideos::DifferencesImportance as usize);
+    sort_whole_groups(model, active_tab, importance, reverse)
+}
+
 // Equal groups and rows inside of groups stay in the same order
 fn sort_whole_groups<T: Ord>(
     model: &ModelRc<SingleMainListModel>,
@@ -285,11 +298,12 @@ mod tests {
     use slint::{Model, ModelRc, VecModel};
 
     use crate::{
-        ActiveTab, SingleMainListModel,
+        ActiveTab, SingleMainListModel, SortMode,
         common::create_model_from_model_vec,
         connect_row_selection::initialize_selection_struct,
         connect_sort::{
-            convert_group_header_into_rc_model, group_by_header, highlight_edges, sort_whole_groups,
+            available_sort_modes, convert_group_header_into_rc_model, group_by_header, highlight_edges,
+            sort_whole_groups,
             sorts::{reverse_sort, sort_by_full_name, sort_focus},
         },
         test_common::{get_main_list_model, get_model_vec},
@@ -335,6 +349,15 @@ mod tests {
         };
         assert_eq!(sorted(true), "-cd-ab-ef");
         assert_eq!(sorted(false), "-ab-ef-cd");
+    }
+
+    #[test]
+    fn sorting_by_differences_is_available_only_when_they_are_shown() {
+        let has_differences =
+            |tab, visible| available_sort_modes(tab, visible).contains(&SortMode::LeastImportantDifferences);
+        assert!(has_differences(ActiveTab::SimilarVideos, true));
+        assert!(!has_differences(ActiveTab::SimilarVideos, false));
+        assert!(!has_differences(ActiveTab::SimilarImages, true));
     }
 
     #[test]

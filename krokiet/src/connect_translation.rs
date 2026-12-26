@@ -4,8 +4,9 @@ use log::{error, info};
 use slint::{ComponentHandle, ModelRc, SharedString, VecModel};
 
 use crate::{
-    ActiveTab, Callabler, GuiState, MainWindow, SelectMode, Settings, SortMode, SortModel, Translations, flk,
-    localizer_krokiet,
+    ActiveTab, Callabler, MainWindow, SelectMode, Settings, SortMode, Translations,
+    connect_sort::set_sort_buttons,
+    flk, localizer_krokiet,
     settings::combo_box::{SimilarVideosAudioPreset, SimilarVideosVisualPreset, StringComboBoxItems},
     tools_visibility::set_tools_names,
 };
@@ -636,23 +637,7 @@ fn translate_items(app: &MainWindow) {
     tools.push((flk!("tool_file_search").into(), ActiveTab::FileSearch));
     set_tools_names(app, tools);
 
-    let sort_model: [SortModel; 3] = [
-        SortModel {
-            data: SortMode::FullName,
-            name: flk!("sort_by_full_name").into(),
-        },
-        SortModel {
-            data: SortMode::Focus,
-            name: flk!("sort_by_focus").into(),
-        },
-        SortModel {
-            data: SortMode::Reverse,
-            name: flk!("sort_reverse").into(),
-        },
-    ];
-
-    app.global::<GuiState>()
-        .set_sort_results_list(ModelRc::new(VecModel::from(sort_model.to_vec())));
+    set_sort_buttons(app);
 
     let selection = flk!("column_selection");
     let size = flk!("column_size");
@@ -788,6 +773,8 @@ pub(crate) fn translate_sort_mode(sort_mode: SortMode) -> SharedString {
         SortMode::FullName => flk!("sort_by_full_name").into(),
         SortMode::Focus => flk!("sort_by_focus").into(),
         SortMode::Reverse => flk!("sort_reverse").into(),
+        SortMode::MostImportantDifferences => flk!("sort_most_important_differences").into(),
+        SortMode::LeastImportantDifferences => flk!("sort_least_important_differences").into(),
     }
 }
 

@@ -6,13 +6,15 @@ use super::{VideoDifference, VideoDifferenceKind};
 #[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
 pub enum DifferenceImportance {
     FileStructure,
-    Metadata,
+    /// Only tags like the encoder or the creation time
+    MinorMetadata,
     IdenticalSound,
     Container,
     VideoEncoding,
     SimilarSound,
-    DisplaySettings,
+    Metadata,
     FrameRate,
+    DisplaySettings,
     SoundQuality,
     OtherStreams,
     PartlyDifferentSound,
@@ -21,7 +23,7 @@ pub enum DifferenceImportance {
 
 impl VideoDifferenceKind {
     // Sound is None also for files without it
-    pub(super) fn importance(self, sound: Option<DifferenceImportance>) -> DifferenceImportance {
+    pub(super) fn importance(self, sound: Option<DifferenceImportance>, only_minor_tags: bool) -> DifferenceImportance {
         match self {
             Self::Audio => sound.unwrap_or(DifferenceImportance::DifferentSound),
             Self::OtherStreams => DifferenceImportance::OtherStreams,
@@ -29,6 +31,7 @@ impl VideoDifferenceKind {
             Self::Container => DifferenceImportance::Container,
             Self::FrameRate => DifferenceImportance::FrameRate,
             Self::DisplaySettings => DifferenceImportance::DisplaySettings,
+            Self::Metadata if only_minor_tags => DifferenceImportance::MinorMetadata,
             Self::Metadata => DifferenceImportance::Metadata,
             Self::FileStructure => DifferenceImportance::FileStructure,
         }
@@ -51,7 +54,7 @@ mod tests {
         let of = |kinds: &[(VideoDifferenceKind, Option<DifferenceImportance>)]| {
             let to_difference = |(kind, sound): &(VideoDifferenceKind, Option<DifferenceImportance>)| VideoDifference {
                 kind: *kind,
-                importance: kind.importance(*sound),
+                importance: kind.importance(*sound, false),
                 value: String::new(),
             };
             importance_of_differences(&kinds.iter().map(to_difference).collect::<Vec<_>>())
@@ -61,10 +64,10 @@ mod tests {
         let order = [
             of(&[]),
             of(&[(VideoDifferenceKind::FileStructure, None)]),
-            of(&[metadata]),
             of(&[container]),
-            of(&[container, metadata]),
             of(&[(audio, Some(DifferenceImportance::SimilarSound))]),
+            of(&[metadata]),
+            of(&[container, metadata]),
             of(&[(VideoDifferenceKind::OtherStreams, None), container, metadata]),
             of(&[(audio, None)]),
         ];
