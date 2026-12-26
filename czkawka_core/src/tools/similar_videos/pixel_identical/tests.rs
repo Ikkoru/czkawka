@@ -19,22 +19,21 @@ fn stop_flag() -> Arc<AtomicBool> {
     Arc::new(AtomicBool::new(false))
 }
 
-fn entry(path: PathBuf, encoded: &str, all: Option<&str>) -> VideoPixelsEntry {
-    let size = fs::metadata(&path).map_or(1, |metadata| metadata.len());
-    let to_hash = |hash: &str| FramesHash {
-        hash: hash.to_string(),
-        frames: 1,
-    };
-    let mut entry = VideosEntry::new(path, size, 0).into_pixels_entry();
-    entry.encoded_stream = Some(to_hash(encoded));
-    entry.all_frames = all.map(to_hash);
-    entry
-}
-
 fn entries(hashes: &[(&str, Option<&str>)]) -> Vec<VideoPixelsEntry> {
+    let to_hash = |hash: &str| VideoHash {
+        hash: hash.to_string(),
+        length: 1,
+    };
     hashes
         .iter()
-        .map(|(encoded, all)| entry(PathBuf::from("missing"), encoded, *all))
+        .map(|(encoded, all)| {
+            let mut entry = VideosEntry::new(PathBuf::from("missing"), 1, 0).into_pixels_entry();
+            entry.set_hash(Step::EncodedStream, to_hash(encoded));
+            if let Some(all) = all {
+                entry.set_hash(Step::AllFrames, to_hash(all));
+            }
+            entry
+        })
         .collect()
 }
 
@@ -48,35 +47,42 @@ fn groups_are_split_and_single_files_removed() {
 #[test]
 fn only_different_encoded_videos_are_decoded() {
     let entries = entries(&[("a", None), ("a", None), ("b", None), ("a", None), ("a", None)]);
-    assert_eq!(files_to_decode(&entries, &[vec![0, 1, 2], vec![3, 4]]), vec![0, 2]);
+    assert_eq!(
+        files_to_decode(&entries, &[vec![0, 1, 2], vec![3, 4]], Step::AllFrames),
+        vec![0, 2]
+    );
 }
 
 #[test]
 fn hashes_from_cache_are_not_calculated_again() {
     let mut entries = entries(&[("a", None), ("a", Some("x")), ("b", None)]);
     let groups = [vec![0, 1, 2]];
-    assert_eq!(files_to_decode(&entries, &groups), vec![2]);
-    share_decoded_hashes(&mut entries, &groups);
-    assert_eq!(entries[0].all_frames, entries[1].all_frames);
-    assert_eq!(entries[2].all_frames, None);
+    assert_eq!(files_to_decode(&entries, &groups, Step::AllFrames), vec![2]);
+    share_decoded_hashes(&mut entries, &groups, Step::AllFrames);
+    assert_eq!(entries[0].hash(Step::AllFrames), entries[1].hash(Step::AllFrames));
+    assert_eq!(entries[2].hash(Step::AllFrames), None);
 }
 
 #[test]
-fn only_one_of_bit_identical_files_is_left() {
-    let dir = TempDir::new().unwrap();
-    let group = [("1", "same"), ("2", "same"), ("3", "diff"), ("4", "longer")]
-        .map(|(name, content)| {
-            let path = dir.path().join(name);
-            fs::write(&path, content).unwrap();
-            entry(path, "a", None)
-        })
-        .to_vec();
-    let left = remove_bit_identical(group, &stop_flag());
-    let names = left
-        .iter()
-        .filter_map(|e| e.path.file_name()?.to_str())
-        .collect::<Vec<_>>();
-    assert_eq!(names, vec!["1", "3", "4"]);
+fn only_the_first_of_exact_copies_is_left() {
+    assert_eq!(
+        without_copies(vec![3, 0, 2, 1, 4], &[vec![3, 1], vec![2, 4]]),
+        vec![3, 0, 2]
+    );
+}
+
+#[test]
+fn videos_that_ended_in_first_frames_are_not_decoded_again() {
+    let hash = |length| VideoHash {
+        hash: "a".to_string(),
+        length,
+    };
+    let mut entries = entries(&[("a", None), ("b", None)]);
+    let step = Step::FirstFrames(10);
+    entries[0].set_hash(step, hash(9));
+    entries[1].set_hash(step, hash(10));
+    assert_eq!(entries[0].hash(Step::AllFrames), Some(&hash(9)));
+    assert_eq!(entries[1].hash(Step::AllFrames), None);
 }
 
 fn ffmpeg(dir: &TempDir, args: &str) {

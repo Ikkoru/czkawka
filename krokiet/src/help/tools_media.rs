@@ -104,6 +104,7 @@ fn similar_videos_pixels() -> HelpTab {
             bullet(flk!("help_similar_videos_pixels_b7")),
             paragraph(flk!("help_similar_videos_pixels_p8")),
             paragraph(flk!("help_similar_videos_pixels_p9")),
+            paragraph(flk!("help_similar_videos_pixels_p10")),
         ],
     )
 }

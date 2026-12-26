@@ -1,5 +1,6 @@
 use std::{
     collections::{BTreeMap, BTreeSet},
+    iter,
     path::{Path, PathBuf},
     process::Command,
     sync::{Arc, atomic::AtomicBool},
@@ -7,7 +8,7 @@ use std::{
 
 use itertools::Itertools;
 
-use super::{Probe, ProbeStream, Property, VideoDetails, run};
+use super::{DifferenceImportance, Probe, ProbeStream, Property, VideoDetails, run};
 use crate::{
     flc,
     tools::similar_videos::differences::sound::signal::{
@@ -101,8 +102,9 @@ pub(crate) fn compare_sounds(
     let sounds = read_sounds(paths, details, stop_flag)?;
     let tracks = details.iter().map(|file| file.tracks.clone()).collect::<Vec<_>>();
     for (file, result) in details.iter_mut().zip(describe_sounds(&tracks, &sounds)) {
-        if !result.is_empty() {
-            file.audio.text = format!("{result}, {}", file.audio.text);
+        if let Some((importance, text)) = result {
+            file.sound_importance = Some(importance);
+            file.audio.text = format!("{text}, {}", file.audio.text);
         }
     }
     Ok(())
@@ -224,8 +226,10 @@ fn is_worse(sound: &Sound, other: &Sound) -> bool {
     has_low_bitrate && !is_exact
 }
 
-// Empty for files without audio
-fn describe_sounds(files: &[Vec<Track>], sounds: &Sounds) -> Vec<String> {
+type SoundDescription = (DifferenceImportance, String);
+
+// None for files without audio
+fn describe_sounds(files: &[Vec<Track>], sounds: &Sounds) -> Vec<Option<SoundDescription>> {
     let kinds = files
         .iter()
         .map(|tracks| sounds.of_file(tracks).map(|sound| sound.kind).collect::<BTreeSet<_>>())
@@ -239,9 +243,7 @@ fn describe_sounds(files: &[Vec<Track>], sounds: &Sounds) -> Vec<String> {
         .iter()
         .zip(&kinds)
         .map(|(tracks, file_kinds)| {
-            let Some(number) = distinct.iter().position(|other| *other == file_kinds) else {
-                return String::new();
-            };
+            let number = distinct.iter().position(|other| *other == file_kinds)?;
             let same_kinds = files
                 .iter()
                 .zip(&kinds)
@@ -250,37 +252,49 @@ fn describe_sounds(files: &[Vec<Track>], sounds: &Sounds) -> Vec<String> {
                 .collect::<Vec<_>>();
             let quality = describe_quality(tracks, &same_kinds, sounds);
             if distinct.len() == 1 {
-                return quality.unwrap_or_else(|| flc!("core_video_sound_identical"));
+                let identical = || (DifferenceImportance::IdenticalSound, flc!("core_video_sound_identical"));
+                return Some(quality.unwrap_or_else(identical));
             }
             let is_related = distinct
                 .iter()
                 .any(|other| *other != file_kinds && sounds.are_related(file_kinds, other));
-            let mut result = if is_related {
-                flc!("core_video_sound_partly_different")
+            let (importance, mut text) = if is_related {
+                let text = flc!("core_video_sound_partly_different");
+                (DifferenceImportance::PartlyDifferentSound, text)
             } else {
-                flc!("core_video_sound_different")
+                (DifferenceImportance::DifferentSound, flc!("core_video_sound_different"))
             };
             if files.len() > 2 {
-                result = format!("{result} #{}", number + 1);
+                text = format!("{text} #{}", number + 1);
             }
-            [Some(result), quality].into_iter().flatten().join(", ")
+            let quality = quality.map(|(_, quality)| quality);
+            Some((importance, iter::once(text).chain(quality).join(", ")))
         })
         .collect()
 }
 
 // None when all files have identical sound
-fn describe_quality(tracks: &[Track], same_kinds: &[&[Track]], sounds: &Sounds) -> Option<String> {
+fn describe_quality(tracks: &[Track], same_kinds: &[&[Track]], sounds: &Sounds) -> Option<SoundDescription> {
     let hashes = |tracks: &[Track]| tracks.iter().map(|track| track.hash.clone()).collect::<BTreeSet<_>>();
     if same_kinds.iter().map(|tracks| hashes(tracks)).all_equal() {
         return None;
     }
     let is_worse_than_any = |tracks: &[Track]| same_kinds.iter().any(|other| sounds.has_worse_quality(tracks, other));
     Some(if is_worse_than_any(tracks) {
-        flc!("core_video_sound_worse_quality")
+        (
+            DifferenceImportance::SoundQuality,
+            flc!("core_video_sound_worse_quality"),
+        )
     } else if same_kinds.iter().any(|other| is_worse_than_any(other)) {
-        flc!("core_video_sound_better_quality")
+        (
+            DifferenceImportance::SoundQuality,
+            flc!("core_video_sound_better_quality"),
+        )
     } else {
-        flc!("core_video_sound_similar_quality")
+        (
+            DifferenceImportance::SimilarSound,
+            flc!("core_video_sound_similar_quality"),
+        )
     })
 }
 

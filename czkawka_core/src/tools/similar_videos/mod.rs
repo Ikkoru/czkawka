@@ -1,5 +1,6 @@
 pub mod core;
 pub mod differences;
+mod file_hash;
 pub mod frames_hash;
 pub mod pixel_identical;
 pub mod traits;

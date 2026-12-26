@@ -12,7 +12,7 @@ use czkawka_core::{
         similar_videos::{
             SimilarVideos, SimilarVideosParameters, VideosEntry,
             core::{format_bitrate_opt, format_duration_opt},
-            differences::format_differences,
+            differences::{format_differences, importance_of_differences},
         },
     },
 };
@@ -197,6 +197,7 @@ fn prepare_data_model_similar_videos(fe: VideosEntry) -> RowContent {
         duration_i32,
         fps_i32,
         dimension,
+        importance_of_differences(&fe.differences),
     ];
     let data_model_int = data_model_int_arr.to_vec();
     (data_model_str, data_model_int)

@@ -164,6 +164,7 @@ stage_compared_content = Compared content of { $items_stats }
 stage_hashed_images = Hashed { $items_stats } images ({ $size_stats })
 stage_compared_image_hashes = Compared image hashes of { $items_stats }
 stage_hashed_videos = Hashed { $items_stats } videos
+stage_found_exact_copies = Looked for exact copies in { $items_stats } files of the same size ({ $size_stats })
 stage_compared_first_frames = Compared first frames of { $items_stats } videos ({ $size_stats })
 stage_compared_encoded_video = Compared encoded video of { $items_stats } files ({ $size_stats })
 stage_compared_all_frames = Compared all frames of { $items_stats } videos ({ $size_stats })

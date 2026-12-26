@@ -8,21 +8,21 @@ use serde::{Deserialize, Serialize};
 
 use crate::{common::process_utils::run_command_interruptible, flc};
 
-const SHORT_START_FRAMES: u32 = 10;
-// Videos often start with the same black frames, so the few that match by them are compared by a longer start
-const LONG_START_FRAMES: u32 = 300;
-
-/// Hash of frames, either decoded or as they are stored in the file.
+/// Hash of a file or of its frames.
 #[derive(Clone, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
-pub struct FramesHash {
+pub struct VideoHash {
     pub hash: String,
-    pub frames: u64,
+    /// Bytes of a file, or number of frames
+    pub length: u64,
 }
 
-#[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(super) enum Step {
-    ShortStart,
-    LongStart,
+/// What is hashed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq, PartialOrd, Ord, Serialize, Deserialize)]
+pub enum Step {
+    FileEnds,
+    WholeFile,
+    FirstFrames(u32),
+    /// Video as it is stored in the file, without decoding
     EncodedStream,
     AllFrames,
 }
@@ -63,7 +63,7 @@ impl FfmpegHasher {
         step: Step,
         threads: usize,
         stop_flag: &Arc<AtomicBool>,
-    ) -> Option<Result<FramesHash, String>> {
+    ) -> Option<Result<VideoHash, String>> {
         let mut command = Command::new("ffmpeg");
         command
             .args(["-nostdin", "-v", "error", "-progress", "pipe:2", "-threads"])
@@ -73,22 +73,22 @@ impl FfmpegHasher {
             // V is a video without covers
             .args(["-map", "0:V:0"]);
         match step {
-            Step::ShortStart => command.args(["-frames:v", &SHORT_START_FRAMES.to_string()]),
-            Step::LongStart => command.args(["-frames:v", &LONG_START_FRAMES.to_string()]),
+            Step::FirstFrames(frames) => command.args(["-frames:v", &frames.to_string()]),
             Step::EncodedStream => command.args(["-c", "copy"]),
-            Step::AllFrames => &mut command,
+            _ => &mut command,
         };
         if step != Step::EncodedStream {
             command.args(self.keep_all_frames);
         }
-        let format = if step == Step::ShortStart { "framehash" } else { "hash" };
+        let separate_frames = matches!(step, Step::FirstFrames(_));
+        let format = if separate_frames { "framehash" } else { "hash" };
         command.args(["-f", format, "-hash", "murmur3", "-"]);
 
         Some(run_command_interruptible(command, stop_flag)?.and_then(|output| {
             if !output.status.success() {
                 return Err(without_progress(&output.stderr));
             }
-            let hash = if step == Step::ShortStart {
+            let hash = if separate_frames {
                 parse_separate_frames(&output.stdout)
             } else {
                 parse_frames_hash(&output.stdout, &output.stderr)
@@ -99,7 +99,7 @@ impl FfmpegHasher {
 }
 
 // Times of frames are skipped, but dimensions are needed, because black frames have the same data also when rotated
-fn parse_separate_frames(output: &str) -> Option<FramesHash> {
+fn parse_separate_frames(output: &str) -> Option<VideoHash> {
     let dimensions = output.lines().find(|line| line.starts_with("#dimensions"))?;
     let hashes = output
         .lines()
@@ -111,23 +111,23 @@ fn parse_separate_frames(output: &str) -> Option<FramesHash> {
     for hash in &hashes {
         hasher.update(hash.trim().as_bytes());
     }
-    (!hashes.is_empty()).then(|| FramesHash {
+    (!hashes.is_empty()).then(|| VideoHash {
         hash: hasher.finalize().to_string(),
-        frames: hashes.len() as u64,
+        length: hashes.len() as u64,
     })
 }
 
 // Hash of nothing is the same for all broken files, so at least one frame is needed
-fn parse_frames_hash(hash_output: &str, progress_output: &str) -> Option<FramesHash> {
+fn parse_frames_hash(hash_output: &str, progress_output: &str) -> Option<VideoHash> {
     let hash = hash_output.trim().split_once('=')?.1.to_string();
-    let frames = progress_output
+    let length = progress_output
         .lines()
         .rev()
         .find_map(|line| line.trim().strip_prefix("frame="))?
         .trim()
         .parse()
         .ok()?;
-    (frames > 0).then_some(FramesHash { hash, frames })
+    (length > 0).then_some(VideoHash { hash, length })
 }
 
 fn without_progress(stderr: &str) -> String {

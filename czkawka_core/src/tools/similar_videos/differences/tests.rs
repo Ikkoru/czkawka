@@ -157,7 +157,8 @@ fn only_a_few_short_tags_are_shown() {
 
 #[test]
 fn differences_are_joined_into_one_text() {
-    let difference = |kind, value: &str| VideoDifference {
+    let difference = |kind: VideoDifferenceKind, value: &str| VideoDifference {
+        importance: kind.importance(None),
         kind,
         value: value.to_string(),
     };

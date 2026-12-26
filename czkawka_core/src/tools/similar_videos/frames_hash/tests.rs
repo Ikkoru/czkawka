@@ -11,9 +11,9 @@ fn hash_needs_at_least_one_frame() {
     );
     assert_eq!(
         hash,
-        Some(FramesHash {
+        Some(VideoHash {
             hash: "abc".to_string(),
-            frames: 20
+            length: 20
         })
     );
     assert_eq!(parse_frames_hash("MURMUR3=abc\n", "frame=0\nprogress=end\n"), None);
@@ -23,7 +23,7 @@ fn hash_needs_at_least_one_frame() {
 #[test]
 fn separate_frames_ignore_times_but_not_dimensions() {
     let frames = parse_separate_frames(FRAMES).unwrap();
-    assert_eq!(frames.frames, 2);
+    assert_eq!(frames.length, 2);
     assert_eq!(
         parse_separate_frames(&FRAMES.replace("0, 1, 1, 1, 12", "0, 40, 40, 40, 12")),
         Some(frames.clone())

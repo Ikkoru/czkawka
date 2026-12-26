@@ -150,8 +150,9 @@ pub enum IntDataSimilarVideos {
     Duration,
     Fps,
     Dimensions,
+    DifferencesImportance,
 }
-pub const MAX_INT_DATA_SIMILAR_VIDEOS: usize = IntDataSimilarVideos::Dimensions as usize + 1;
+pub const MAX_INT_DATA_SIMILAR_VIDEOS: usize = IntDataSimilarVideos::DifferencesImportance as usize + 1;
 
 #[repr(u8)]
 #[derive(Debug, Eq, PartialEq, TryFromPrimitive)]
@@ -349,6 +350,8 @@ pub(crate) enum SortIdx {
     StrIdx(i32),
     IntIdx(i32),
     IntIdxPair(i32, i32),
+    // Sorts whole groups, by the biggest value in each of them
+    GroupIntIdx(i32),
     Selection,
 }
 
@@ -441,8 +444,10 @@ impl ActiveTab {
                 StrDataSimilarVideos::Name
                 | StrDataSimilarVideos::Path
                 | StrDataSimilarVideos::Codec
-                | StrDataSimilarVideos::Differences
                 | StrDataSimilarVideos::PreviewPath => SortIdx::StrIdx(str_idx),
+                StrDataSimilarVideos::Differences => {
+                    SortIdx::GroupIntIdx(IntDataSimilarVideos::DifferencesImportance as i32)
+                }
                 StrDataSimilarVideos::ModificationDate => SortIdx::IntIdxPair(
                     IntDataSimilarVideos::ModificationDatePart1 as i32,
                     IntDataSimilarVideos::ModificationDatePart2 as i32,

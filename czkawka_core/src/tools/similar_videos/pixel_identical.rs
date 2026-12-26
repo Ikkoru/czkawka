@@ -4,9 +4,7 @@
 )]
 
 use std::{
-    collections::BTreeMap,
-    fs::File,
-    io::Read,
+    collections::{BTreeMap, HashSet},
     mem,
     path::{Path, PathBuf},
     sync::{Arc, atomic::AtomicBool},
@@ -14,6 +12,8 @@ use std::{
 
 use crossbeam_channel::Sender;
 use fun_time::fun_time;
+use humansize::{BINARY, format_size};
+use log::debug;
 use rayon::prelude::*;
 use serde::{Deserialize, Serialize};
 
@@ -29,23 +29,25 @@ use crate::{
     tools::similar_videos::{
         SimilarVideos, VideosEntry,
         differences::{VideoDetails, compare_sounds, find_differences},
-        frames_hash::{FfmpegHasher, FramesHash, Step},
+        file_hash::{hash_ends, hash_whole_file},
+        frames_hash::{FfmpegHasher, Step, VideoHash},
     },
 };
 
 const MAX_DECODING_THREADS: usize = 16;
-const FILE_BUFFER_SIZE: usize = 1024 * 1024;
+// Every step costs more than the previous one, but is done for much fewer files. The first one is almost only opening
+// of the file, the next ones are for videos that start with the same black frames or intro
+const FIRST_FRAMES: [u32; 3] = [3, 50, 300];
+// Only for videos that would be decoded to the end, which can take hours
+const FRAMES_BEFORE_DECODING: u32 = 1500;
 
-/// Hashes of a video file, every next one is calculated only when the previous ones match another file.
+/// A video file with hashes from the steps in which it still matched another file.
 #[derive(Clone, Debug, Serialize, Deserialize)]
 pub struct VideoPixelsEntry {
     pub path: PathBuf,
     pub size: u64,
     pub modified_date: u64,
-    pub short_start: Option<FramesHash>,
-    pub long_start: Option<FramesHash>,
-    pub encoded_stream: Option<FramesHash>,
-    pub all_frames: Option<FramesHash>,
+    pub hashes: BTreeMap<Step, VideoHash>,
 }
 
 impl ResultEntry for VideoPixelsEntry {
@@ -66,10 +68,7 @@ impl VideosEntry {
             path: self.path,
             size: self.size,
             modified_date: self.modified_date,
-            short_start: None,
-            long_start: None,
-            encoded_stream: None,
-            all_frames: None,
+            hashes: BTreeMap::new(),
         }
     }
 }
@@ -79,30 +78,26 @@ impl VideoPixelsEntry {
         VideosEntry::new(self.path.clone(), self.size, self.modified_date)
     }
 
-    fn hash(&self, step: Step) -> Option<&FramesHash> {
-        match step {
-            Step::ShortStart => self.short_start.as_ref(),
-            Step::LongStart => self.long_start.as_ref(),
-            Step::EncodedStream => self.encoded_stream.as_ref(),
-            Step::AllFrames => self.all_frames.as_ref(),
-        }
+    fn hash(&self, step: Step) -> Option<&VideoHash> {
+        self.hashes.get(&step)
     }
 
-    fn set_hash(&mut self, step: Step, hash: FramesHash) {
-        let place = match step {
-            Step::ShortStart => &mut self.short_start,
-            Step::LongStart => &mut self.long_start,
-            Step::EncodedStream => &mut self.encoded_stream,
-            Step::AllFrames => &mut self.all_frames,
-        };
-        *place = Some(hash);
+    fn set_hash(&mut self, step: Step, hash: VideoHash) {
+        if let Step::FirstFrames(frames) = step
+            && hash.length < u64::from(frames)
+        {
+            // The video ended earlier, so all its frames are already compared
+            self.hashes.insert(Step::AllFrames, hash.clone());
+        }
+        self.hashes.insert(step, hash);
     }
 }
 
 impl Step {
     fn stage(self) -> SimilarVideosStage {
         match self {
-            Self::ShortStart | Self::LongStart => SimilarVideosStage::ComparingFirstFrames,
+            Self::FileEnds | Self::WholeFile => SimilarVideosStage::FindingExactCopies,
+            Self::FirstFrames(_) => SimilarVideosStage::ComparingFirstFrames,
             Self::EncodedStream => SimilarVideosStage::ComparingEncodedVideo,
             Self::AllFrames => SimilarVideosStage::ComparingAllFrames,
         }
@@ -127,6 +122,21 @@ fn split_groups<K: Ord>(groups: Vec<Group>, key: impl Fn(usize) -> Option<K>) ->
         .collect()
 }
 
+fn log_groups(entries: &[VideoPixelsEntry], groups: &[Group], step: Step) {
+    let files = groups.iter().flatten();
+    debug!(
+        "Pixel-identical videos - {step:?}: still matching are {} files ({}) in {} groups",
+        files.clone().count(),
+        format_size(files.map(|idx| entries[*idx].size).sum::<u64>(), BINARY),
+        groups.len()
+    );
+}
+
+fn without_copies(files: Group, copies: &[Group]) -> Group {
+    let to_skip = copies.iter().flat_map(|group| &group[1..]).collect::<HashSet<_>>();
+    files.into_iter().filter(|idx| !to_skip.contains(idx)).collect()
+}
+
 fn missing_hashes(entries: &[VideoPixelsEntry], groups: &[Group], step: Step) -> Vec<usize> {
     groups
         .iter()
@@ -138,10 +148,10 @@ fn missing_hashes(entries: &[VideoPixelsEntry], groups: &[Group], step: Step) ->
 
 // Parts of a group with the same encoded video, which always gives the same frames
 fn same_encoded_streams(entries: &[VideoPixelsEntry], group: &Group) -> Vec<Group> {
-    let mut parts: BTreeMap<Option<&FramesHash>, Group> = BTreeMap::new();
+    let mut parts: BTreeMap<Option<&VideoHash>, Group> = BTreeMap::new();
     for idx in group {
         parts
-            .entry(entries[*idx].encoded_stream.as_ref())
+            .entry(entries[*idx].hash(Step::EncodedStream))
             .or_default()
             .push(*idx);
     }
@@ -149,23 +159,23 @@ fn same_encoded_streams(entries: &[VideoPixelsEntry], group: &Group) -> Vec<Grou
 }
 
 // Decoding is slow, so it is done only for one file with the same encoded video, and only if there is something to compare it with
-fn files_to_decode(entries: &[VideoPixelsEntry], groups: &[Group]) -> Vec<usize> {
+fn files_to_decode(entries: &[VideoPixelsEntry], groups: &[Group], step: Step) -> Vec<usize> {
     groups
         .iter()
         .map(|group| same_encoded_streams(entries, group))
         .filter(|parts| parts.len() > 1)
         .flatten()
-        .filter(|part| part.iter().all(|idx| entries[*idx].all_frames.is_none()))
+        .filter(|part| part.iter().all(|idx| entries[*idx].hash(step).is_none()))
         .map(|part| part[0])
         .collect()
 }
 
-fn share_decoded_hashes(entries: &mut [VideoPixelsEntry], groups: &[Group]) {
+fn share_decoded_hashes(entries: &mut [VideoPixelsEntry], groups: &[Group], step: Step) {
     for group in groups {
         for part in same_encoded_streams(entries, group) {
-            if let Some(hash) = part.iter().find_map(|idx| entries[*idx].all_frames.clone()) {
+            if let Some(hash) = part.iter().find_map(|idx| entries[*idx].hash(step).cloned()) {
                 for idx in part {
-                    entries[idx].all_frames = Some(hash.clone());
+                    entries[idx].set_hash(step, hash.clone());
                 }
             }
         }
@@ -199,9 +209,13 @@ impl SimilarVideos {
             self,
         );
 
-        let Some(groups) = groups else {
+        let Some((groups, hidden)) = groups else {
             return WorkContinueStatus::Stop;
         };
+        if hidden > 0 {
+            let message = flc!("core_hidden_bit_identical_videos", files = hidden);
+            self.common_data.text_messages.messages.push(message);
+        }
         let groups = groups
             .into_iter()
             .map(|group| group.into_iter().map(|idx| entries[idx].clone()).collect())
@@ -217,33 +231,55 @@ impl SimilarVideos {
         status
     }
 
-    // None when stopped
+    // Returns also the number of skipped exact copies, None when stopped
     fn group_by_pixels(
         &mut self,
         entries: &mut [VideoPixelsEntry],
         stop_flag: &Arc<AtomicBool>,
         progress_sender: Option<&Sender<ProgressData>>,
-    ) -> Option<Vec<Group>> {
+    ) -> Option<(Vec<Group>, usize)> {
         let ffmpeg = FfmpegHasher::new(stop_flag)?;
-        let mut groups = vec![(0..entries.len()).collect::<Group>()];
+        // The first of exact copies is left, so it should be the one that cannot be deleted
+        let mut files = (0..entries.len()).collect::<Group>();
+        files.sort_by_cached_key(|idx| {
+            let entry = &entries[*idx];
+            let referenced = self.common_data.directories.is_in_referenced_directory(&entry.path);
+            (!referenced, entry.modified_date, entry.path.clone())
+        });
+        let mut calculate = |entries: &mut [VideoPixelsEntry], missing, step| {
+            self.calculate_hashes(entries, missing, step, &ffmpeg, stop_flag, progress_sender)
+        };
 
-        for step in [Step::ShortStart, Step::LongStart, Step::EncodedStream] {
-            let missing = missing_hashes(entries, &groups, step);
-            self.calculate_hashes(entries, missing, step, &ffmpeg, stop_flag, progress_sender)?;
-            groups = split_groups(groups, |idx| match step {
-                // The same frames can be stored in many ways, so this only tells which files must be decoded
-                Step::EncodedStream => entries[idx].encoded_stream.as_ref().map(|_| None),
-                _ => entries[idx].hash(step).cloned().map(Some),
-            });
+        let mut copies = split_groups(vec![files.clone()], |idx| Some(entries[idx].size));
+        for step in [Step::FileEnds, Step::WholeFile] {
+            calculate(entries, missing_hashes(entries, &copies, step), step)?;
+            copies = split_groups(copies, |idx| entries[idx].hash(step).cloned());
+            log_groups(entries, &copies, step);
+        }
+        let mut groups = vec![without_copies(files, &copies)];
+
+        for step in FIRST_FRAMES.map(Step::FirstFrames) {
+            calculate(entries, missing_hashes(entries, &groups, step), step)?;
+            groups = split_groups(groups, |idx| entries[idx].hash(step).cloned());
+            log_groups(entries, &groups, step);
         }
 
-        let to_decode = files_to_decode(entries, &groups);
-        self.calculate_hashes(entries, to_decode, Step::AllFrames, &ffmpeg, stop_flag, progress_sender)?;
-        share_decoded_hashes(entries, &groups);
-        Some(split_groups(groups, |idx| {
-            let entry = &entries[idx];
-            entry.all_frames.as_ref().or(entry.encoded_stream.as_ref()).cloned()
-        }))
+        let step = Step::EncodedStream;
+        calculate(entries, missing_hashes(entries, &groups, step), step)?;
+        // The same frames can be stored in many ways, so this only tells which files must be decoded
+        groups = split_groups(groups, |idx| entries[idx].hash(step).map(|_| ()));
+
+        for step in [Step::FirstFrames(FRAMES_BEFORE_DECODING), Step::AllFrames] {
+            calculate(entries, files_to_decode(entries, &groups, step), step)?;
+            share_decoded_hashes(entries, &groups, step);
+            groups = split_groups(groups, |idx| {
+                let entry = &entries[idx];
+                entry.hash(step).or_else(|| entry.hash(Step::EncodedStream)).cloned()
+            });
+            log_groups(entries, &groups, step);
+        }
+        let hidden = copies.iter().map(|group| group.len() - 1).sum();
+        Some((groups, hidden))
     }
 
     // None when stopped, hashes calculated before it are kept
@@ -272,7 +308,11 @@ impl SimilarVideos {
             .with_max_len(1)
             .filter_map(|idx| {
                 let entry = &entries[idx];
-                let result = ffmpeg.hash_video(&entry.path, step, threads, stop_flag)?;
+                let result = match step {
+                    Step::FileEnds => hash_ends(&entry.path),
+                    Step::WholeFile => hash_whole_file(&entry.path, stop_flag)?,
+                    _ => ffmpeg.hash_video(&entry.path, step, threads, stop_flag)?,
+                };
                 progress_handler.increase_items(1);
                 progress_handler.increase_size(entry.size);
                 Some((idx, result))
@@ -283,6 +323,8 @@ impl SimilarVideos {
         for (idx, result) in results {
             match result {
                 Ok(hash) => entries[idx].set_hash(step, hash),
+                // ffmpeg reads this file later and explains better what is wrong
+                Err(_) if matches!(step, Step::FileEnds | Step::WholeFile) => {}
                 Err(reason) => self.common_data.text_messages.warnings.push(flc!(
                     "core_failed_to_compare_video",
                     file = entries[idx].path.to_string_lossy(),
@@ -312,22 +354,10 @@ impl SimilarVideos {
         let results = groups
             .into_par_iter()
             .with_max_len(1)
-            .map(|mut group| {
-                let files = group.len();
-                // The first of identical files is left, so it should be the one that cannot be deleted
-                group.sort_by_cached_key(|e| {
-                    let referenced = self.common_data.directories.is_in_referenced_directory(&e.path);
-                    (!referenced, e.modified_date, e.path.clone())
-                });
-                let group = remove_bit_identical(group, stop_flag);
-                let hidden = files - group.len();
-                let described = if group.len() > 1 {
-                    describe_group(&group, stop_flag)
-                } else {
-                    (Vec::new(), Vec::new())
-                };
-                progress_handler.increase_items(files);
-                (described, hidden)
+            .map(|group| {
+                let described = describe_group(&group, stop_flag);
+                progress_handler.increase_items(group.len());
+                described
             })
             .collect::<Vec<_>>();
         progress_handler.join_thread();
@@ -336,17 +366,9 @@ impl SimilarVideos {
         }
 
         let mut similar_vectors = Vec::new();
-        let mut all_hidden = 0;
-        for ((group, warnings), hidden) in results {
-            all_hidden += hidden;
+        for (group, warnings) in results {
             self.common_data.text_messages.warnings.extend(warnings);
-            if !group.is_empty() {
-                similar_vectors.push(group);
-            }
-        }
-        if all_hidden > 0 {
-            let message = flc!("core_hidden_bit_identical_videos", files = all_hidden);
-            self.common_data.text_messages.messages.push(message);
+            similar_vectors.push(group);
         }
         Some(similar_vectors)
     }
@@ -359,7 +381,7 @@ fn describe_group(group: &[VideoPixelsEntry], stop_flag: &Arc<AtomicBool>) -> (V
     let mut details = Vec::new();
     for (idx, entry) in group.iter().enumerate() {
         videos.push(SimilarVideos::read_video_properties(entry.to_videos_entry()));
-        let encoded_stream = entry.encoded_stream.as_ref().map_or_default(|e| e.hash.clone());
+        let encoded_stream = entry.hash(Step::EncodedStream).map_or_default(|e| e.hash.clone());
         match VideoDetails::read(&entry.path, encoded_stream, stop_flag) {
             Ok(file_details) => {
                 described.push(idx);
@@ -389,44 +411,6 @@ fn describe_group(group: &[VideoPixelsEntry], stop_flag: &Arc<AtomicBool>) -> (V
         }
     }
     (videos, warnings)
-}
-
-fn remove_bit_identical(group: Vec<VideoPixelsEntry>, stop_flag: &Arc<AtomicBool>) -> Vec<VideoPixelsEntry> {
-    let mut files_with_size: BTreeMap<u64, usize> = BTreeMap::new();
-    for entry in &group {
-        *files_with_size.entry(entry.size).or_default() += 1;
-    }
-    let mut seen = Vec::new();
-    group
-        .into_iter()
-        .filter(|entry| {
-            if files_with_size[&entry.size] == 1 {
-                return true;
-            }
-            // Files that cannot be read are not known to be identical
-            let Some(hash) = hash_file(&entry.path, stop_flag) else {
-                return true;
-            };
-            let is_new = !seen.contains(&hash);
-            seen.push(hash);
-            is_new
-        })
-        .collect()
-}
-
-fn hash_file(path: &Path, stop_flag: &Arc<AtomicBool>) -> Option<blake3::Hash> {
-    let mut file = File::open(path).ok()?;
-    let mut buffer = vec![0; FILE_BUFFER_SIZE];
-    let mut hasher = blake3::Hasher::new();
-    loop {
-        if check_if_stop_received(stop_flag) {
-            return None;
-        }
-        match file.read(&mut buffer).ok()? {
-            0 => return Some(hasher.finalize()),
-            read => hasher.update(&buffer[..read]),
-        };
-    }
 }
 
 pub fn get_similar_videos_pixels_cache_file() -> String {

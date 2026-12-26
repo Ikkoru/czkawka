@@ -33,6 +33,9 @@ fn describe(sounds: &Sounds, files: &[&str]) -> Vec<String> {
         .map(|tracks| tracks.chars().map(to_track).collect())
         .collect::<Vec<_>>();
     describe_sounds(&files, sounds)
+        .into_iter()
+        .map(|description| description.map_or_default(|(_, text)| text))
+        .collect()
 }
 
 #[test]

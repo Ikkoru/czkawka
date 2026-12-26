@@ -1,4 +1,4 @@
-use std::mem;
+use std::{cmp::Reverse, mem};
 
 use slint::{ComponentHandle, Model, ModelRc, VecModel};
 
@@ -66,6 +66,11 @@ pub(crate) fn connect_sort_column(app: &MainWindow) {
                         sort_function,
                         sort_column_mode == SortColumnMode::Descending,
                     )
+                }
+                SortIdx::GroupIntIdx(int_idx) => {
+                    let sort_function = |e: &SingleMainListModel| e.val_int.iter().nth(int_idx as usize);
+                    let reverse = sort_column_mode == SortColumnMode::Descending;
+                    sort_whole_groups(&model, active_tab, sort_function, reverse)
                 }
                 SortIdx::Selection => {
                     if sort_column_mode == SortColumnMode::Ascending {
@@ -214,6 +219,25 @@ fn common_sort_function<T: Ord>(
     new_model
 }
 
+// Equal groups and rows inside of groups stay in the same order
+fn sort_whole_groups<T: Ord>(
+    model: &ModelRc<SingleMainListModel>,
+    active_tab: ActiveTab,
+    sort_function: impl Fn(&SingleMainListModel) -> T,
+    reverse: bool,
+) -> ModelRc<SingleMainListModel> {
+    let mut grouped_items = group_by_header(model);
+    let key = |(_, items): &(SingleMainListModel, Vec<SingleMainListModel>)| items.iter().map(&sort_function).max();
+    if reverse {
+        grouped_items.sort_by_cached_key(|group| Reverse(key(group)));
+    } else {
+        grouped_items.sort_by_cached_key(key);
+    }
+    let new_model = convert_group_header_into_rc_model(grouped_items, model.row_count());
+    recalculate_small_selection_if_needed(&new_model, active_tab);
+    new_model
+}
+
 fn convert_group_header_into_rc_model(
     grouped: Vec<(SingleMainListModel, Vec<SingleMainListModel>)>,
     model_size: usize,
@@ -258,17 +282,17 @@ fn group_by_header(model: &ModelRc<SingleMainListModel>) -> Vec<(SingleMainListM
 
 #[cfg(test)]
 mod tests {
-    use slint::Model;
+    use slint::{Model, ModelRc, VecModel};
 
     use crate::{
         ActiveTab, SingleMainListModel,
         common::create_model_from_model_vec,
         connect_row_selection::initialize_selection_struct,
         connect_sort::{
-            convert_group_header_into_rc_model, group_by_header, highlight_edges,
+            convert_group_header_into_rc_model, group_by_header, highlight_edges, sort_whole_groups,
             sorts::{reverse_sort, sort_by_full_name, sort_focus},
         },
-        test_common::get_model_vec,
+        test_common::{get_main_list_model, get_model_vec},
     };
 
     #[test]
@@ -287,6 +311,30 @@ mod tests {
         rows[2].focused_row = false;
         let anchor = highlight_edges(&create_model_from_model_vec(&rows));
         assert_eq!((anchor.start_idx, anchor.last_idx), (-1, -1));
+    }
+
+    #[test]
+    fn whole_groups_are_sorted_by_their_biggest_value() {
+        initialize_selection_struct();
+        // Names of the rows, with - for a header
+        let rows = "-ab-cd-ef".chars().zip([0, 1, 5, 0, 7, 0, 0, 5, 2]);
+        let rows = rows.map(|(name, value)| {
+            let mut row = get_main_list_model();
+            row.header_row = name == '-';
+            row.val_str = ModelRc::new(VecModel::from(vec![name.to_string().into()]));
+            row.val_int = ModelRc::new(VecModel::from(vec![value]));
+            row
+        });
+        let model = create_model_from_model_vec(&rows.collect::<Vec<_>>());
+        let sorted = |reverse| {
+            let value = |e: &SingleMainListModel| e.val_int.row_data(0);
+            sort_whole_groups(&model, ActiveTab::SimilarVideos, value, reverse)
+                .iter()
+                .map(|row| row.val_str.row_data(0).unwrap().to_string())
+                .collect::<String>()
+        };
+        assert_eq!(sorted(true), "-cd-ab-ef");
+        assert_eq!(sorted(false), "-ab-ef-cd");
     }
 
     #[test]

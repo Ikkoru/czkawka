@@ -55,6 +55,7 @@ pub enum SimilarVideosMode {
 pub enum SimilarVideosStage {
     HidingHardLinks,
     CalculatingHashes,
+    FindingExactCopies,
     ComparingFirstFrames,
     ComparingEncodedVideo,
     ComparingAllFrames,
@@ -188,6 +189,7 @@ impl ToolStage {
                 | Self::SimilarVideos(
                     _,
                     SimilarVideosStage::CalculatingAudioFingerprints
+                        | SimilarVideosStage::FindingExactCopies
                         | SimilarVideosStage::ComparingFirstFrames
                         | SimilarVideosStage::ComparingEncodedVideo
                         | SimilarVideosStage::ComparingAllFrames
@@ -245,11 +247,12 @@ impl ToolStage {
             },
             Self::SimilarVideos(SimilarVideosMode::PixelIdentical, s) => match s {
                 SimilarVideosStage::HidingHardLinks => 1,
-                SimilarVideosStage::ComparingFirstFrames => 2,
-                SimilarVideosStage::ComparingEncodedVideo => 3,
-                SimilarVideosStage::ComparingAllFrames => 4,
-                SimilarVideosStage::FindingDifferences => 5,
-                SimilarVideosStage::CreatingThumbnails => 6,
+                SimilarVideosStage::FindingExactCopies => 2,
+                SimilarVideosStage::ComparingFirstFrames => 3,
+                SimilarVideosStage::ComparingEncodedVideo => 4,
+                SimilarVideosStage::ComparingAllFrames => 5,
+                SimilarVideosStage::FindingDifferences => 6,
+                SimilarVideosStage::CreatingThumbnails => 7,
                 _ => 0,
             },
             Self::SimilarVideos(SimilarVideosMode::AudioContent, s) => match s {
@@ -291,10 +294,12 @@ impl ToolStage {
             | Self::SymlinkingFiles
             | Self::OptimizingVideos
             | Self::CleaningExif => 0,
-            Self::Duplicate(_) | Self::SameMusic(SameMusicMode::AudioContent, _) => 7,
+            Self::Duplicate(_)
+            | Self::SameMusic(SameMusicMode::AudioContent, _)
+            | Self::SimilarVideos(SimilarVideosMode::PixelIdentical, _) => 7,
             Self::SameMusic(SameMusicMode::AudioTags, _) => 4,
             Self::SimilarImages(_) | Self::ExifRemover(_) | Self::SimilarVideos(SimilarVideosMode::VisualHash, _) => 3,
-            Self::SimilarVideos(SimilarVideosMode::AudioContent | SimilarVideosMode::PixelIdentical, _) => 6,
+            Self::SimilarVideos(SimilarVideosMode::AudioContent, _) => 6,
             Self::VideoOptimizer(_) => 2,
             Self::BrokenFilesChecking
             | Self::BadExtensionsChecking
@@ -506,6 +511,11 @@ impl ProgressData {
             ToolStage::SimilarImages(SimilarImagesStage::ComparingHashes) => {
                 flc!("stage_compared_image_hashes", items_stats = items_stats)
             }
+            ToolStage::SimilarVideos(_, SimilarVideosStage::FindingExactCopies) => flc!(
+                "stage_found_exact_copies",
+                items_stats = items_stats,
+                size_stats = size_stats
+            ),
             ToolStage::SimilarVideos(_, SimilarVideosStage::ComparingFirstFrames) => flc!(
                 "stage_compared_first_frames",
                 items_stats = items_stats,

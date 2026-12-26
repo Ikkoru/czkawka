@@ -11,7 +11,9 @@ use serde::{Deserialize, Serialize};
 
 use crate::{common::process_utils::run_command_interruptible, flc, tools::similar_videos::core::format_bitrate_opt};
 
+mod importance;
 mod sound;
+pub use importance::{DifferenceImportance, importance_of_differences};
 pub(crate) use sound::compare_sounds;
 use sound::{Track, collect_tracks, describe_audio, hash_audio};
 
@@ -36,6 +38,7 @@ pub enum VideoDifferenceKind {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize, Deserialize)]
 pub struct VideoDifference {
     pub kind: VideoDifferenceKind,
+    pub importance: DifferenceImportance,
     pub value: String,
 }
 
@@ -151,6 +154,7 @@ struct Property {
 #[derive(Clone, Debug, Default)]
 pub(crate) struct VideoDetails {
     audio: Property,
+    sound_importance: Option<DifferenceImportance>,
     tracks: Vec<Track>,
     other_streams: String,
     video_encoding: Property,
@@ -187,6 +191,7 @@ impl VideoDetails {
         let video = probe.streams.iter().find(|stream| stream.is_main_video());
         Self {
             audio: describe_audio(probe, audio_hashes),
+            sound_importance: None,
             tracks: collect_tracks(probe, audio_hashes),
             other_streams: describe_other_streams(probe),
             video_encoding: video.map_or_default(|video| Property {
@@ -363,14 +368,19 @@ pub(crate) fn find_differences(files: &[VideoDetails]) -> Vec<Vec<VideoDifferenc
         if properties.iter().map(|property| &property.key).all_equal() {
             continue;
         }
-        for (file, value) in differences.iter_mut().zip(distinct_texts(&properties)) {
-            file.push(VideoDifference { kind, value });
+        for ((result, file), value) in differences.iter_mut().zip(files).zip(distinct_texts(&properties)) {
+            result.push(VideoDifference {
+                kind,
+                importance: kind.importance(file.sound_importance),
+                value,
+            });
         }
     }
     if differences.iter().all(Vec::is_empty) {
         let kind = VideoDifferenceKind::FileStructure;
         differences.fill(vec![VideoDifference {
             kind,
+            importance: kind.importance(None),
             value: String::new(),
         }]);
     }
